@@ -1,0 +1,453 @@
+--- a/workspace/checkout/engine.py
++++ b/workspace/checkout/engine.py
+@@ -1,117 +1,389 @@
+-"""Baseline checkout workspace handed to the candidate.
++"""Alternate checkout implementation used to prove the tests are behavioral.
+ 
+-Round 1 pricing is only sketched here: the cart totals its gross amount and
+-nothing else. Tax, shipping tiers, promotion stacking, reservations, split
+-shipment, partial refunds, price protection and payment callbacks are the
+-four maintenance rounds described in instruction.md and are intentionally
+-unimplemented in this starting point.
++Architecture differs from the reference on purpose: state is kept in typed
++records, every mutation is journaled first, money splitting uses exact
++fractions, and tax uses decimal quantisation instead of integer tricks.
++The externally visible contract is identical.
+ """
+ 
++from dataclasses import dataclass, field
++from decimal import Decimal, ROUND_HALF_UP
++from fractions import Fraction
+ import copy
+ 
+ 
++def _tax_on(net_cents, tax_bps):
++    raw = (Decimal(net_cents) * Decimal(tax_bps)) / Decimal(10000)
++    return int(raw.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
++
++
++def _split(total, weights):
++    if total <= 0 or not weights:
++        return [0] * len(weights)
++    denom = sum(weights) or len(weights)
++    if sum(weights) == 0:
++        weights = [1] * len(weights)
++    exact = [Fraction(total * w, denom) for w in weights]
++    base = [int(value) for value in exact]
++    order = sorted(range(len(weights)),
++                   key=lambda i: (exact[i] - base[i], -i), reverse=True)
++    for i in order[: total - sum(base)]:
++        base[i] += 1
++    return base
++
++
++@dataclass
++class _Line:
++    sku: str
++    qty: int
++    category: str
++    tax_bps: int
++    unit_price_cents: int
++    gross_cents: int
++    category_discount_cents: int = 0
++    shared_discount_cents: int = 0
++    discount_cents: int = 0
++    net_cents: int = 0
++    tax_cents: int = 0
++    shipping_share_cents: int = 0
++    refundable_cents: int = 0
++    refunded_qty: int = 0
++    refunded_cents: int = 0
++    protection_baseline_cents: int = 0
++
++    def as_dict(self, public=True):
++        data = {
++            "sku": self.sku, "qty": self.qty, "category": self.category,
++            "tax_bps": self.tax_bps, "unit_price_cents": self.unit_price_cents,
++            "gross_cents": self.gross_cents,
++            "category_discount_cents": self.category_discount_cents,
++            "shared_discount_cents": self.shared_discount_cents,
++            "discount_cents": self.discount_cents, "net_cents": self.net_cents,
++            "tax_cents": self.tax_cents,
++        }
++        if not public:
++            data.update({
++                "shipping_share_cents": self.shipping_share_cents,
++                "refundable_cents": self.refundable_cents,
++                "refunded_qty": self.refunded_qty,
++                "refunded_cents": self.refunded_cents,
++                "protection_baseline_cents": self.protection_baseline_cents,
++            })
++        return data
++
++
++@dataclass
++class _Order:
++    oid: str
++    cart_id: str
++    status: str
++    created_at: int
++    promo_codes: list
++    totals: dict
++    lines: list
++    refunded_cents: int = 0
++    protection_cents: int = 0
++    shipped: dict = field(default_factory=dict)
++    parcels: dict = field(default_factory=dict)
++    refunded_by_parcel: dict = field(default_factory=dict)
++    callback_confirmed: bool = False
++
++    @property
++    def paid_cents(self):
++        return self.totals["total_cents"]
++
++
+ class CheckoutEngine:
+     def __init__(self, catalog, now=0):
+         self.catalog = copy.deepcopy(catalog)
+-        self.stock = {sku: int(item["stock"]) for sku, item in catalog.items()}
++        self.on_hand = {sku: int(v["stock"]) for sku, v in catalog.items()}
++        self.held_units = {sku: 0 for sku in catalog}
+         self.carts = {}
+         self.promos = {}
++        self.holds = {}
+         self.orders = {}
+         self.ledger = []
+-        self.events = []
++        self.journal = []
++        self.seen_txns = {}
+         self.now = int(now)
++        self._counters = {"order": 0, "parcel": 0, "hold": 0, "event": 0}
+ 
+-    def add_to_cart(self, cart_id, sku, qty):
++    def _next(self, name, prefix):
++        self._counters[name] += 1
++        return "%s-%04d" % (prefix, self._counters[name])
++
++    def _journal(self, kind, order_id=None, amount_cents=0, key=None):
++        self._counters["event"] += 1
++        self.journal.append({"seq": self._counters["event"], "ts": self.now,
++                             "kind": kind, "order_id": order_id,
++                             "amount_cents": amount_cents, "key": key})
++
++    def _sku(self, sku):
+         if sku not in self.catalog:
+             raise KeyError("unknown sku: %s" % sku)
++
++    @staticmethod
++    def _qty(qty):
+         if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
+             raise ValueError("qty must be a positive integer")
++
++    def add_to_cart(self, cart_id, sku, qty):
++        self._sku(sku)
++        self._qty(qty)
+         cart = self.carts.setdefault(cart_id, {})
+         cart[sku] = cart.get(sku, 0) + qty
+         return dict(cart)
+ 
+-    def quote(self, cart_id, promo_codes=(), coupon_cents=0):
+-        cart = self.carts.get(cart_id, {})
++    def _price_lines(self, cart_id, promo_codes, coupon_cents):
+         lines = []
+-        subtotal = 0
+-        for sku, qty in cart.items():
++        for sku, qty in self.carts.get(cart_id, {}).items():
+             item = self.catalog[sku]
+-            gross = item["price_cents"] * qty
+-            subtotal += gross
+-            lines.append({
+-                "sku": sku,
+-                "qty": qty,
+-                "category": item["category"],
+-                "tax_bps": item["tax_bps"],
+-                "unit_price_cents": item["price_cents"],
+-                "gross_cents": gross,
+-                "category_discount_cents": 0,
+-                "shared_discount_cents": 0,
+-                "discount_cents": 0,
+-                "net_cents": gross,
+-                "tax_cents": 0,
+-            })
+-        return {
+-            "cart_id": cart_id,
+-            "subtotal_cents": subtotal,
+-            "category_discount_cents": 0,
+-            "threshold_discount_cents": 0,
+-            "coupon_discount_cents": 0,
+-            "discount_cents": 0,
+-            "net_subtotal_cents": subtotal,
+-            "tax_cents": 0,
+-            "shipping_cents": 0,
+-            "total_cents": subtotal,
+-            "lines": lines,
++            line = _Line(sku, qty, item["category"], item["tax_bps"],
++                         item["price_cents"], item["price_cents"] * qty)
++            running = line.gross_cents
++            for code in promo_codes:
++                promo = self.promos[code]
++                if promo[0] == "category_percent" and promo[1] == item["category"]:
++                    cut = _tax_on(running, promo[2])
++                    line.category_discount_cents += cut
++                    running -= cut
++            line.net_cents = running
++            lines.append(line)
++        after_category = sum(line.net_cents for line in lines)
++        threshold_discount = 0
++        for code in promo_codes:
++            promo = self.promos[code]
++            if promo[0] == "threshold_fixed" and \
++                    after_category - threshold_discount >= promo[3]:
++                threshold_discount += min(promo[4],
++                                          after_category - threshold_discount)
++        coupon_discount = min(max(int(coupon_cents), 0),
++                              after_category - threshold_discount)
++        shared = threshold_discount + coupon_discount
++        for line, share in zip(lines, _split(shared, [l.net_cents for l in lines])):
++            line.shared_discount_cents = share
++            line.discount_cents = line.category_discount_cents + share
++            line.net_cents = line.gross_cents - line.discount_cents
++            line.tax_cents = _tax_on(line.net_cents, line.tax_bps)
++        net_subtotal = after_category - shared
++        if not lines or net_subtotal >= 7500:
++            shipping = 0
++        elif net_subtotal >= 3500:
++            shipping = 499
++        else:
++            shipping = 899
++        totals = {
++            "subtotal_cents": sum(l.gross_cents for l in lines),
++            "category_discount_cents": sum(l.category_discount_cents for l in lines),
++            "threshold_discount_cents": threshold_discount,
++            "coupon_discount_cents": coupon_discount,
++            "discount_cents": sum(l.discount_cents for l in lines),
++            "net_subtotal_cents": net_subtotal,
++            "tax_cents": sum(l.tax_cents for l in lines),
++            "shipping_cents": shipping,
+         }
++        totals["total_cents"] = net_subtotal + totals["tax_cents"] + shipping
++        return lines, totals
++
++    def quote(self, cart_id, promo_codes=(), coupon_cents=0):
++        lines, totals = self._price_lines(cart_id, promo_codes, coupon_cents)
++        result = {"cart_id": cart_id}
++        result.update(totals)
++        result["lines"] = [line.as_dict() for line in lines]
++        return result
+ 
+     def register_promo(self, code, kind, category=None, bps=0,
+                        threshold_cents=0, off_cents=0):
+-        self.promos[code] = {
+-            "kind": kind,
+-            "category": category,
+-            "bps": int(bps),
+-            "threshold_cents": int(threshold_cents),
+-            "off_cents": int(off_cents),
+-        }
++        if kind not in ("category_percent", "threshold_fixed"):
++            raise ValueError("unknown promo kind: %s" % kind)
++        self.promos[code] = (kind, category, int(bps),
++                             int(threshold_cents), int(off_cents))
+ 
+     def available(self, sku):
+-        if sku not in self.catalog:
+-            raise KeyError("unknown sku: %s" % sku)
+-        return self.stock[sku]
++        self._sku(sku)
++        return self.on_hand[sku] - self.held_units[sku]
+ 
+     def reserve(self, cart_id, ttl_seconds):
+-        raise NotImplementedError("round 2: stock reservations")
++        cart = self.carts.get(cart_id, {})
++        if not cart:
++            raise ValueError("cannot reserve an empty cart")
++        for sku, qty in cart.items():
++            if qty > self.available(sku):
++                raise ValueError("insufficient stock to reserve %s" % sku)
++        hold_id = self._next("hold", "RSV")
++        self.holds[hold_id] = {"cart_id": cart_id, "items": dict(cart),
++                               "expires_at": self.now + int(ttl_seconds),
++                               "status": "active"}
++        for sku, qty in cart.items():
++            self.held_units[sku] += qty
++        self._journal("reservation_created", key=hold_id)
++        return hold_id
++
++    def _close_hold(self, hold_id, status):
++        hold = self.holds[hold_id]
++        for sku, qty in hold["items"].items():
++            self.held_units[sku] -= qty
++        hold["status"] = status
++        self._journal("reservation_" + status, key=hold_id)
+ 
+     def release_reservation(self, reservation_id):
+-        raise NotImplementedError("round 2: stock reservations")
++        if self.holds[reservation_id]["status"] == "active":
++            self._close_hold(reservation_id, "released")
+ 
+     def advance_time(self, seconds):
+         self.now += int(seconds)
++        for hold_id, hold in list(self.holds.items()):
++            if hold["status"] == "active" and hold["expires_at"] <= self.now:
++                self._close_hold(hold_id, "expired")
+         return self.now
+ 
+     def place_order(self, cart_id, promo_codes=(), coupon_cents=0, reservation_id=None):
+-        raise NotImplementedError("round 2: order placement with snapshot")
++        cart = self.carts.get(cart_id, {})
++        if not cart:
++            raise ValueError("cannot place an order for an empty cart")
++        held = {}
++        if reservation_id is not None:
++            hold = self.holds[reservation_id]
++            if hold["status"] != "active" or hold["cart_id"] != cart_id:
++                raise ValueError("reservation is not active for this cart")
++            held = hold["items"]
++        for sku, qty in cart.items():
++            if qty > self.available(sku) + held.get(sku, 0):
++                raise ValueError("insufficient stock for %s" % sku)
++        lines, totals = self._price_lines(cart_id, promo_codes, coupon_cents)
++        for line, share in zip(lines, _split(totals["shipping_cents"],
++                                             [l.net_cents for l in lines])):
++            line.shipping_share_cents = share
++            line.refundable_cents = line.net_cents + line.tax_cents + share
++            line.protection_baseline_cents = line.unit_price_cents
++        for sku, qty in cart.items():
++            self.on_hand[sku] -= qty
++        if reservation_id is not None:
++            self._close_hold(reservation_id, "consumed")
++        order_id = self._next("order", "ORD")
++        self.orders[order_id] = _Order(order_id, cart_id, "placed", self.now,
++                                       list(promo_codes), totals, lines)
++        self.ledger.append({"kind": "payment_capture", "order_id": order_id,
++                            "amount_cents": totals["total_cents"], "key": order_id})
++        self._journal("order_placed", order_id, totals["total_cents"])
++        self.carts[cart_id] = {}
++        return order_id
+ 
+     def get_order(self, order_id):
+-        return copy.deepcopy(self.orders[order_id])
++        order = self.orders[order_id]
++        return {
++            "id": order.oid, "cart_id": order.cart_id, "status": order.status,
++            "created_at": order.created_at, "promo_codes": list(order.promo_codes),
++            "subtotal_cents": order.totals["subtotal_cents"],
++            "discount_cents": order.totals["discount_cents"],
++            "net_subtotal_cents": order.totals["net_subtotal_cents"],
++            "tax_cents": order.totals["tax_cents"],
++            "shipping_cents": order.totals["shipping_cents"],
++            "total_cents": order.totals["total_cents"],
++            "paid_cents": order.paid_cents,
++            "refunded_cents": order.refunded_cents,
++            "protection_cents": order.protection_cents,
++            "lines": [line.as_dict(public=False) for line in order.lines],
++            "shipped": dict(order.shipped),
++            "parcels": copy.deepcopy(order.parcels),
++            "refunded_by_parcel": copy.deepcopy(order.refunded_by_parcel),
++            "callback_confirmed": order.callback_confirmed,
++        }
+ 
+     def ship(self, order_id, items):
+-        raise NotImplementedError("round 3: split shipment")
++        order = self.orders[order_id]
++        ordered = {line.sku: line.qty for line in order.lines}
++        for sku, qty in items.items():
++            self._qty(qty)
++            if sku not in ordered:
++                raise ValueError("sku %s is not on order %s" % (sku, order_id))
++            if order.shipped.get(sku, 0) + qty > ordered[sku]:
++                raise ValueError("cannot ship more than ordered for %s" % sku)
++        parcel_id = self._next("parcel", "PCL")
++        order.parcels[parcel_id] = dict(items)
++        for sku, qty in items.items():
++            order.shipped[sku] = order.shipped.get(sku, 0) + qty
++        order.status = "shipped" if all(
++            order.shipped.get(sku, 0) == qty for sku, qty in ordered.items()
++        ) else "partially_shipped"
++        self._journal("parcel_shipped", order_id, key=parcel_id)
++        return parcel_id
+ 
+     def refund(self, order_id, sku, qty, parcel_id=None):
+-        raise NotImplementedError("round 3: partial refunds")
++        self._qty(qty)
++        order = self.orders[order_id]
++        line = next((l for l in order.lines if l.sku == sku), None)
++        if line is None:
++            raise ValueError("sku %s is not on order %s" % (sku, order_id))
++        if line.refunded_qty + qty > line.qty:
++            raise ValueError("refund qty exceeds ordered qty for %s" % sku)
++        if parcel_id is not None:
++            already = order.refunded_by_parcel.get(parcel_id, {}).get(sku, 0)
++            if already + qty > order.parcels[parcel_id].get(sku, 0):
++                raise ValueError("refund qty exceeds parcel contents for %s" % sku)
++        cumulative = int((Decimal(line.refundable_cents)
++                          * Decimal(line.refunded_qty + qty)
++                          / Decimal(line.qty)).quantize(
++                              Decimal("1"), rounding=ROUND_HALF_UP))
++        amount = cumulative - line.refunded_cents
++        amount = max(0, min(amount, order.paid_cents
++                            - order.refunded_cents - order.protection_cents))
++        line.refunded_qty += qty
++        line.refunded_cents += amount
++        order.refunded_cents += amount
++        if parcel_id is not None:
++            bucket = order.refunded_by_parcel.setdefault(parcel_id, {})
++            bucket[sku] = bucket.get(sku, 0) + qty
++        self.ledger.append({"kind": "refund", "order_id": order_id,
++                            "amount_cents": amount, "key": sku})
++        self._journal("refund_issued", order_id, amount, sku)
++        return {"order_id": order_id, "sku": sku, "qty": qty,
++                "amount_cents": amount,
++                "cumulative_refund_cents": order.refunded_cents}
+ 
+     def update_price(self, sku, price_cents):
+-        if sku not in self.catalog:
+-            raise KeyError("unknown sku: %s" % sku)
++        self._sku(sku)
++        if int(price_cents) < 0:
++            raise ValueError("price cannot be negative")
+         self.catalog[sku]["price_cents"] = int(price_cents)
+ 
+     def claim_price_protection(self, order_id):
+-        raise NotImplementedError("round 4: price protection")
++        order = self.orders[order_id]
++        amount = 0
++        for line in order.lines:
++            current = self.catalog[line.sku]["price_cents"]
++            if current < line.protection_baseline_cents:
++                amount += (line.protection_baseline_cents - current) * \
++                    (line.qty - line.refunded_qty)
++                line.protection_baseline_cents = current
++        amount = max(0, min(amount, order.paid_cents
++                            - order.refunded_cents - order.protection_cents))
++        order.protection_cents += amount
++        if amount > 0:
++            self.ledger.append({"kind": "price_protection", "order_id": order_id,
++                                "amount_cents": amount, "key": order_id})
++            self._journal("price_protection_paid", order_id, amount)
++        return amount
+ 
+     def record_payment_callback(self, order_id, txn_id, amount_cents):
+-        raise NotImplementedError("round 4: payment callbacks")
++        order = self.orders[order_id]
++        if txn_id in self.seen_txns:
++            seen_order, seen_amount = self.seen_txns[txn_id]
++            if seen_order != order_id or seen_amount != int(amount_cents):
++                raise ValueError("txn_id already recorded for a different payment")
++            self._journal("payment_callback_replayed", order_id, key=txn_id)
++            return {"duplicate": True, "credited_cents": 0,
++                    "confirmed_cents": int(amount_cents)}
++        if int(amount_cents) != order.paid_cents:
++            raise ValueError("callback amount does not match paid amount")
++        self.seen_txns[txn_id] = (order_id, int(amount_cents))
++        order.callback_confirmed = True
++        self.ledger.append({"kind": "payment_callback_confirmation",
++                            "order_id": order_id, "amount_cents": 0, "key": txn_id})
++        self._journal("payment_callback_confirmed", order_id,
++                      int(amount_cents), txn_id)
++        return {"duplicate": False, "credited_cents": 0,
++                "confirmed_cents": int(amount_cents)}
+ 
+     def get_events(self):
+-        return copy.deepcopy(self.events)
++        return copy.deepcopy(self.journal)
