@@ -1,0 +1,21 @@
+id: commerce-checkout-sandbox-app-17113
+title: "Commerce checkout sustained maintenance across four requirement rounds"
+category: B4
+difficulty: expert
+stack:
+  app: "Python 3.12.7 standard library only"
+  runtime: "python:3.12.7-slim-bookworm"
+seed: 17113
+fixtures: {products: 120, promos: 36, order_events: 800}
+time_limit_hours: 60
+workspace: workspace/
+solution: solution/solve.sh
+verifier: checks/verify.sh
+milestones: milestones/DAG.json
+acceptance:
+  - AC1 Harbor task package with instruction, reproducible offline environment, reference solution and grading tests
+  - AC2 reference passes grading, empty submission fails
+  - AC3 mutation testing report with at least 24 mutants
+  - AC4 milestone breakdown, dependency graph and per-milestone checkpoints
+  - AC5 isolated model trial and anti-cheat audit records
+  - AC6 provenance and licensing statement with AI training grant

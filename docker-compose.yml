@@ -1,0 +1,9 @@
+# Single isolated solve container. No network, no volumes, no credentials.
+# Build once from the pinned base image, run the offline demo, then remove
+# the container and image for a clean teardown.
+services:
+  app:
+    build: .
+    image: commerce-checkout:1.0.0
+    network_mode: none
+    command: ["python3", "workspace/run_demo.py"]
