@@ -1,0 +1,722 @@
+{
+ "SKU-001": {
+  "category": "books",
+  "price_cents": 16967,
+  "stock": 20,
+  "tax_bps": 1000
+ },
+ "SKU-002": {
+  "category": "games",
+  "price_cents": 8551,
+  "stock": 77,
+  "tax_bps": 2000
+ },
+ "SKU-003": {
+  "category": "kitchen",
+  "price_cents": 18535,
+  "stock": 32,
+  "tax_bps": 800
+ },
+ "SKU-004": {
+  "category": "garden",
+  "price_cents": 18954,
+  "stock": 43,
+  "tax_bps": 800
+ },
+ "SKU-005": {
+  "category": "audio",
+  "price_cents": 6713,
+  "stock": 52,
+  "tax_bps": 2000
+ },
+ "SKU-006": {
+  "category": "fitness",
+  "price_cents": 16223,
+  "stock": 74,
+  "tax_bps": 1000
+ },
+ "SKU-007": {
+  "category": "books",
+  "price_cents": 14700,
+  "stock": 60,
+  "tax_bps": 1000
+ },
+ "SKU-008": {
+  "category": "games",
+  "price_cents": 9157,
+  "stock": 75,
+  "tax_bps": 2000
+ },
+ "SKU-009": {
+  "category": "kitchen",
+  "price_cents": 782,
+  "stock": 34,
+  "tax_bps": 800
+ },
+ "SKU-010": {
+  "category": "garden",
+  "price_cents": 8341,
+  "stock": 21,
+  "tax_bps": 800
+ },
+ "SKU-011": {
+  "category": "audio",
+  "price_cents": 13120,
+  "stock": 33,
+  "tax_bps": 2000
+ },
+ "SKU-012": {
+  "category": "fitness",
+  "price_cents": 2718,
+  "stock": 40,
+  "tax_bps": 1000
+ },
+ "SKU-013": {
+  "category": "books",
+  "price_cents": 19479,
+  "stock": 33,
+  "tax_bps": 1000
+ },
+ "SKU-014": {
+  "category": "games",
+  "price_cents": 8901,
+  "stock": 2,
+  "tax_bps": 2000
+ },
+ "SKU-015": {
+  "category": "kitchen",
+  "price_cents": 6678,
+  "stock": 72,
+  "tax_bps": 800
+ },
+ "SKU-016": {
+  "category": "garden",
+  "price_cents": 5748,
+  "stock": 49,
+  "tax_bps": 800
+ },
+ "SKU-017": {
+  "category": "audio",
+  "price_cents": 2239,
+  "stock": 16,
+  "tax_bps": 2000
+ },
+ "SKU-018": {
+  "category": "fitness",
+  "price_cents": 17944,
+  "stock": 56,
+  "tax_bps": 1000
+ },
+ "SKU-019": {
+  "category": "books",
+  "price_cents": 14018,
+  "stock": 6,
+  "tax_bps": 1000
+ },
+ "SKU-020": {
+  "category": "games",
+  "price_cents": 12189,
+  "stock": 61,
+  "tax_bps": 2000
+ },
+ "SKU-021": {
+  "category": "kitchen",
+  "price_cents": 6817,
+  "stock": 42,
+  "tax_bps": 800
+ },
+ "SKU-022": {
+  "category": "garden",
+  "price_cents": 8722,
+  "stock": 44,
+  "tax_bps": 800
+ },
+ "SKU-023": {
+  "category": "audio",
+  "price_cents": 11742,
+  "stock": 53,
+  "tax_bps": 2000
+ },
+ "SKU-024": {
+  "category": "fitness",
+  "price_cents": 14141,
+  "stock": 70,
+  "tax_bps": 1000
+ },
+ "SKU-025": {
+  "category": "books",
+  "price_cents": 981,
+  "stock": 17,
+  "tax_bps": 1000
+ },
+ "SKU-026": {
+  "category": "games",
+  "price_cents": 8830,
+  "stock": 36,
+  "tax_bps": 2000
+ },
+ "SKU-027": {
+  "category": "kitchen",
+  "price_cents": 8405,
+  "stock": 63,
+  "tax_bps": 800
+ },
+ "SKU-028": {
+  "category": "garden",
+  "price_cents": 4466,
+  "stock": 77,
+  "tax_bps": 800
+ },
+ "SKU-029": {
+  "category": "audio",
+  "price_cents": 16722,
+  "stock": 50,
+  "tax_bps": 2000
+ },
+ "SKU-030": {
+  "category": "fitness",
+  "price_cents": 14254,
+  "stock": 53,
+  "tax_bps": 1000
+ },
+ "SKU-031": {
+  "category": "books",
+  "price_cents": 17331,
+  "stock": 35,
+  "tax_bps": 1000
+ },
+ "SKU-032": {
+  "category": "games",
+  "price_cents": 5811,
+  "stock": 34,
+  "tax_bps": 2000
+ },
+ "SKU-033": {
+  "category": "kitchen",
+  "price_cents": 13051,
+  "stock": 40,
+  "tax_bps": 800
+ },
+ "SKU-034": {
+  "category": "garden",
+  "price_cents": 17957,
+  "stock": 64,
+  "tax_bps": 800
+ },
+ "SKU-035": {
+  "category": "audio",
+  "price_cents": 19796,
+  "stock": 4,
+  "tax_bps": 2000
+ },
+ "SKU-036": {
+  "category": "fitness",
+  "price_cents": 19464,
+  "stock": 74,
+  "tax_bps": 1000
+ },
+ "SKU-037": {
+  "category": "books",
+  "price_cents": 12368,
+  "stock": 25,
+  "tax_bps": 1000
+ },
+ "SKU-038": {
+  "category": "games",
+  "price_cents": 9722,
+  "stock": 53,
+  "tax_bps": 2000
+ },
+ "SKU-039": {
+  "category": "kitchen",
+  "price_cents": 14568,
+  "stock": 22,
+  "tax_bps": 800
+ },
+ "SKU-040": {
+  "category": "garden",
+  "price_cents": 17249,
+  "stock": 15,
+  "tax_bps": 800
+ },
+ "SKU-041": {
+  "category": "audio",
+  "price_cents": 2406,
+  "stock": 25,
+  "tax_bps": 2000
+ },
+ "SKU-042": {
+  "category": "fitness",
+  "price_cents": 10271,
+  "stock": 10,
+  "tax_bps": 1000
+ },
+ "SKU-043": {
+  "category": "books",
+  "price_cents": 13503,
+  "stock": 7,
+  "tax_bps": 1000
+ },
+ "SKU-044": {
+  "category": "games",
+  "price_cents": 14253,
+  "stock": 44,
+  "tax_bps": 2000
+ },
+ "SKU-045": {
+  "category": "kitchen",
+  "price_cents": 8546,
+  "stock": 14,
+  "tax_bps": 800
+ },
+ "SKU-046": {
+  "category": "garden",
+  "price_cents": 8876,
+  "stock": 70,
+  "tax_bps": 800
+ },
+ "SKU-047": {
+  "category": "audio",
+  "price_cents": 14124,
+  "stock": 14,
+  "tax_bps": 2000
+ },
+ "SKU-048": {
+  "category": "fitness",
+  "price_cents": 6480,
+  "stock": 49,
+  "tax_bps": 1000
+ },
+ "SKU-049": {
+  "category": "books",
+  "price_cents": 1166,
+  "stock": 14,
+  "tax_bps": 1000
+ },
+ "SKU-050": {
+  "category": "games",
+  "price_cents": 11265,
+  "stock": 79,
+  "tax_bps": 2000
+ },
+ "SKU-051": {
+  "category": "kitchen",
+  "price_cents": 8353,
+  "stock": 2,
+  "tax_bps": 800
+ },
+ "SKU-052": {
+  "category": "garden",
+  "price_cents": 13920,
+  "stock": 15,
+  "tax_bps": 800
+ },
+ "SKU-053": {
+  "category": "audio",
+  "price_cents": 10892,
+  "stock": 34,
+  "tax_bps": 2000
+ },
+ "SKU-054": {
+  "category": "fitness",
+  "price_cents": 19286,
+  "stock": 12,
+  "tax_bps": 1000
+ },
+ "SKU-055": {
+  "category": "books",
+  "price_cents": 4959,
+  "stock": 12,
+  "tax_bps": 1000
+ },
+ "SKU-056": {
+  "category": "games",
+  "price_cents": 19526,
+  "stock": 10,
+  "tax_bps": 2000
+ },
+ "SKU-057": {
+  "category": "kitchen",
+  "price_cents": 720,
+  "stock": 22,
+  "tax_bps": 800
+ },
+ "SKU-058": {
+  "category": "garden",
+  "price_cents": 771,
+  "stock": 39,
+  "tax_bps": 800
+ },
+ "SKU-059": {
+  "category": "audio",
+  "price_cents": 17042,
+  "stock": 14,
+  "tax_bps": 2000
+ },
+ "SKU-060": {
+  "category": "fitness",
+  "price_cents": 13289,
+  "stock": 65,
+  "tax_bps": 1000
+ },
+ "SKU-061": {
+  "category": "books",
+  "price_cents": 9315,
+  "stock": 73,
+  "tax_bps": 1000
+ },
+ "SKU-062": {
+  "category": "games",
+  "price_cents": 2404,
+  "stock": 7,
+  "tax_bps": 2000
+ },
+ "SKU-063": {
+  "category": "kitchen",
+  "price_cents": 18173,
+  "stock": 68,
+  "tax_bps": 800
+ },
+ "SKU-064": {
+  "category": "garden",
+  "price_cents": 14887,
+  "stock": 44,
+  "tax_bps": 800
+ },
+ "SKU-065": {
+  "category": "audio",
+  "price_cents": 7099,
+  "stock": 36,
+  "tax_bps": 2000
+ },
+ "SKU-066": {
+  "category": "fitness",
+  "price_cents": 9709,
+  "stock": 33,
+  "tax_bps": 1000
+ },
+ "SKU-067": {
+  "category": "books",
+  "price_cents": 19111,
+  "stock": 46,
+  "tax_bps": 1000
+ },
+ "SKU-068": {
+  "category": "games",
+  "price_cents": 18848,
+  "stock": 33,
+  "tax_bps": 2000
+ },
+ "SKU-069": {
+  "category": "kitchen",
+  "price_cents": 15686,
+  "stock": 64,
+  "tax_bps": 800
+ },
+ "SKU-070": {
+  "category": "garden",
+  "price_cents": 18808,
+  "stock": 8,
+  "tax_bps": 800
+ },
+ "SKU-071": {
+  "category": "audio",
+  "price_cents": 1401,
+  "stock": 3,
+  "tax_bps": 2000
+ },
+ "SKU-072": {
+  "category": "fitness",
+  "price_cents": 13559,
+  "stock": 50,
+  "tax_bps": 1000
+ },
+ "SKU-073": {
+  "category": "books",
+  "price_cents": 2638,
+  "stock": 65,
+  "tax_bps": 1000
+ },
+ "SKU-074": {
+  "category": "games",
+  "price_cents": 16502,
+  "stock": 21,
+  "tax_bps": 2000
+ },
+ "SKU-075": {
+  "category": "kitchen",
+  "price_cents": 11781,
+  "stock": 16,
+  "tax_bps": 800
+ },
+ "SKU-076": {
+  "category": "garden",
+  "price_cents": 10610,
+  "stock": 24,
+  "tax_bps": 800
+ },
+ "SKU-077": {
+  "category": "audio",
+  "price_cents": 15528,
+  "stock": 45,
+  "tax_bps": 2000
+ },
+ "SKU-078": {
+  "category": "fitness",
+  "price_cents": 19829,
+  "stock": 22,
+  "tax_bps": 1000
+ },
+ "SKU-079": {
+  "category": "books",
+  "price_cents": 10330,
+  "stock": 55,
+  "tax_bps": 1000
+ },
+ "SKU-080": {
+  "category": "games",
+  "price_cents": 2437,
+  "stock": 16,
+  "tax_bps": 2000
+ },
+ "SKU-081": {
+  "category": "kitchen",
+  "price_cents": 892,
+  "stock": 1,
+  "tax_bps": 800
+ },
+ "SKU-082": {
+  "category": "garden",
+  "price_cents": 11827,
+  "stock": 11,
+  "tax_bps": 800
+ },
+ "SKU-083": {
+  "category": "audio",
+  "price_cents": 2704,
+  "stock": 77,
+  "tax_bps": 2000
+ },
+ "SKU-084": {
+  "category": "fitness",
+  "price_cents": 1584,
+  "stock": 0,
+  "tax_bps": 1000
+ },
+ "SKU-085": {
+  "category": "books",
+  "price_cents": 5982,
+  "stock": 66,
+  "tax_bps": 1000
+ },
+ "SKU-086": {
+  "category": "games",
+  "price_cents": 16849,
+  "stock": 45,
+  "tax_bps": 2000
+ },
+ "SKU-087": {
+  "category": "kitchen",
+  "price_cents": 18753,
+  "stock": 0,
+  "tax_bps": 800
+ },
+ "SKU-088": {
+  "category": "garden",
+  "price_cents": 1052,
+  "stock": 35,
+  "tax_bps": 800
+ },
+ "SKU-089": {
+  "category": "audio",
+  "price_cents": 4419,
+  "stock": 10,
+  "tax_bps": 2000
+ },
+ "SKU-090": {
+  "category": "fitness",
+  "price_cents": 4048,
+  "stock": 71,
+  "tax_bps": 1000
+ },
+ "SKU-091": {
+  "category": "books",
+  "price_cents": 7924,
+  "stock": 71,
+  "tax_bps": 1000
+ },
+ "SKU-092": {
+  "category": "games",
+  "price_cents": 5780,
+  "stock": 11,
+  "tax_bps": 2000
+ },
+ "SKU-093": {
+  "category": "kitchen",
+  "price_cents": 5427,
+  "stock": 61,
+  "tax_bps": 800
+ },
+ "SKU-094": {
+  "category": "garden",
+  "price_cents": 10718,
+  "stock": 77,
+  "tax_bps": 800
+ },
+ "SKU-095": {
+  "category": "audio",
+  "price_cents": 12795,
+  "stock": 50,
+  "tax_bps": 2000
+ },
+ "SKU-096": {
+  "category": "fitness",
+  "price_cents": 7736,
+  "stock": 50,
+  "tax_bps": 1000
+ },
+ "SKU-097": {
+  "category": "books",
+  "price_cents": 12270,
+  "stock": 62,
+  "tax_bps": 1000
+ },
+ "SKU-098": {
+  "category": "games",
+  "price_cents": 565,
+  "stock": 17,
+  "tax_bps": 2000
+ },
+ "SKU-099": {
+  "category": "kitchen",
+  "price_cents": 6411,
+  "stock": 38,
+  "tax_bps": 800
+ },
+ "SKU-100": {
+  "category": "garden",
+  "price_cents": 17724,
+  "stock": 6,
+  "tax_bps": 800
+ },
+ "SKU-101": {
+  "category": "audio",
+  "price_cents": 7579,
+  "stock": 26,
+  "tax_bps": 2000
+ },
+ "SKU-102": {
+  "category": "fitness",
+  "price_cents": 12418,
+  "stock": 37,
+  "tax_bps": 1000
+ },
+ "SKU-103": {
+  "category": "books",
+  "price_cents": 9998,
+  "stock": 12,
+  "tax_bps": 1000
+ },
+ "SKU-104": {
+  "category": "games",
+  "price_cents": 1872,
+  "stock": 10,
+  "tax_bps": 2000
+ },
+ "SKU-105": {
+  "category": "kitchen",
+  "price_cents": 16051,
+  "stock": 67,
+  "tax_bps": 800
+ },
+ "SKU-106": {
+  "category": "garden",
+  "price_cents": 11894,
+  "stock": 18,
+  "tax_bps": 800
+ },
+ "SKU-107": {
+  "category": "audio",
+  "price_cents": 12520,
+  "stock": 15,
+  "tax_bps": 2000
+ },
+ "SKU-108": {
+  "category": "fitness",
+  "price_cents": 670,
+  "stock": 30,
+  "tax_bps": 1000
+ },
+ "SKU-109": {
+  "category": "books",
+  "price_cents": 9599,
+  "stock": 16,
+  "tax_bps": 1000
+ },
+ "SKU-110": {
+  "category": "games",
+  "price_cents": 12592,
+  "stock": 44,
+  "tax_bps": 2000
+ },
+ "SKU-111": {
+  "category": "kitchen",
+  "price_cents": 19251,
+  "stock": 60,
+  "tax_bps": 800
+ },
+ "SKU-112": {
+  "category": "garden",
+  "price_cents": 4126,
+  "stock": 10,
+  "tax_bps": 800
+ },
+ "SKU-113": {
+  "category": "audio",
+  "price_cents": 15784,
+  "stock": 69,
+  "tax_bps": 2000
+ },
+ "SKU-114": {
+  "category": "fitness",
+  "price_cents": 12335,
+  "stock": 4,
+  "tax_bps": 1000
+ },
+ "SKU-115": {
+  "category": "books",
+  "price_cents": 3788,
+  "stock": 14,
+  "tax_bps": 1000
+ },
+ "SKU-116": {
+  "category": "games",
+  "price_cents": 426,
+  "stock": 22,
+  "tax_bps": 2000
+ },
+ "SKU-117": {
+  "category": "kitchen",
+  "price_cents": 2394,
+  "stock": 22,
+  "tax_bps": 800
+ },
+ "SKU-118": {
+  "category": "garden",
+  "price_cents": 14192,
+  "stock": 8,
+  "tax_bps": 800
+ },
+ "SKU-119": {
+  "category": "audio",
+  "price_cents": 348,
+  "stock": 20,
+  "tax_bps": 2000
+ },
+ "SKU-120": {
+  "category": "fitness",
+  "price_cents": 11094,
+  "stock": 10,
+  "tax_bps": 1000
+ }
+}

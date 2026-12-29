@@ -1,0 +1,218 @@
+[
+ {
+  "code": "CAT00",
+  "kind": "category_percent",
+  "category": "books",
+  "bps": 500
+ },
+ {
+  "code": "THR01",
+  "kind": "threshold_fixed",
+  "threshold_cents": 3500,
+  "off_cents": 500
+ },
+ {
+  "code": "CAT02",
+  "kind": "category_percent",
+  "category": "kitchen",
+  "bps": 2000
+ },
+ {
+  "code": "THR03",
+  "kind": "threshold_fixed",
+  "threshold_cents": 7500,
+  "off_cents": 300
+ },
+ {
+  "code": "CAT04",
+  "kind": "category_percent",
+  "category": "audio",
+  "bps": 1500
+ },
+ {
+  "code": "THR05",
+  "kind": "threshold_fixed",
+  "threshold_cents": 5000,
+  "off_cents": 500
+ },
+ {
+  "code": "CAT06",
+  "kind": "category_percent",
+  "category": "books",
+  "bps": 500
+ },
+ {
+  "code": "THR07",
+  "kind": "threshold_fixed",
+  "threshold_cents": 3500,
+  "off_cents": 800
+ },
+ {
+  "code": "CAT08",
+  "kind": "category_percent",
+  "category": "kitchen",
+  "bps": 500
+ },
+ {
+  "code": "THR09",
+  "kind": "threshold_fixed",
+  "threshold_cents": 7500,
+  "off_cents": 1200
+ },
+ {
+  "code": "CAT10",
+  "kind": "category_percent",
+  "category": "audio",
+  "bps": 1500
+ },
+ {
+  "code": "THR11",
+  "kind": "threshold_fixed",
+  "threshold_cents": 7500,
+  "off_cents": 800
+ },
+ {
+  "code": "CAT12",
+  "kind": "category_percent",
+  "category": "books",
+  "bps": 500
+ },
+ {
+  "code": "THR13",
+  "kind": "threshold_fixed",
+  "threshold_cents": 5000,
+  "off_cents": 800
+ },
+ {
+  "code": "CAT14",
+  "kind": "category_percent",
+  "category": "kitchen",
+  "bps": 500
+ },
+ {
+  "code": "THR15",
+  "kind": "threshold_fixed",
+  "threshold_cents": 7500,
+  "off_cents": 1200
+ },
+ {
+  "code": "CAT16",
+  "kind": "category_percent",
+  "category": "audio",
+  "bps": 1000
+ },
+ {
+  "code": "THR17",
+  "kind": "threshold_fixed",
+  "threshold_cents": 7500,
+  "off_cents": 500
+ },
+ {
+  "code": "CAT18",
+  "kind": "category_percent",
+  "category": "books",
+  "bps": 1000
+ },
+ {
+  "code": "THR19",
+  "kind": "threshold_fixed",
+  "threshold_cents": 7500,
+  "off_cents": 800
+ },
+ {
+  "code": "CAT20",
+  "kind": "category_percent",
+  "category": "kitchen",
+  "bps": 1500
+ },
+ {
+  "code": "THR21",
+  "kind": "threshold_fixed",
+  "threshold_cents": 3500,
+  "off_cents": 800
+ },
+ {
+  "code": "CAT22",
+  "kind": "category_percent",
+  "category": "audio",
+  "bps": 1000
+ },
+ {
+  "code": "THR23",
+  "kind": "threshold_fixed",
+  "threshold_cents": 5000,
+  "off_cents": 500
+ },
+ {
+  "code": "CAT24",
+  "kind": "category_percent",
+  "category": "books",
+  "bps": 500
+ },
+ {
+  "code": "THR25",
+  "kind": "threshold_fixed",
+  "threshold_cents": 7500,
+  "off_cents": 1200
+ },
+ {
+  "code": "CAT26",
+  "kind": "category_percent",
+  "category": "kitchen",
+  "bps": 2000
+ },
+ {
+  "code": "THR27",
+  "kind": "threshold_fixed",
+  "threshold_cents": 7500,
+  "off_cents": 500
+ },
+ {
+  "code": "CAT28",
+  "kind": "category_percent",
+  "category": "audio",
+  "bps": 1500
+ },
+ {
+  "code": "THR29",
+  "kind": "threshold_fixed",
+  "threshold_cents": 3500,
+  "off_cents": 500
+ },
+ {
+  "code": "CAT30",
+  "kind": "category_percent",
+  "category": "books",
+  "bps": 2000
+ },
+ {
+  "code": "THR31",
+  "kind": "threshold_fixed",
+  "threshold_cents": 7500,
+  "off_cents": 800
+ },
+ {
+  "code": "CAT32",
+  "kind": "category_percent",
+  "category": "kitchen",
+  "bps": 500
+ },
+ {
+  "code": "THR33",
+  "kind": "threshold_fixed",
+  "threshold_cents": 10000,
+  "off_cents": 500
+ },
+ {
+  "code": "CAT34",
+  "kind": "category_percent",
+  "category": "audio",
+  "bps": 1500
+ },
+ {
+  "code": "THR35",
+  "kind": "threshold_fixed",
+  "threshold_cents": 10000,
+  "off_cents": 1200
+ }
+]
