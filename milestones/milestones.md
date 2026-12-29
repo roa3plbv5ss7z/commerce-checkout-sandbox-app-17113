@@ -32,7 +32,6 @@ The machine readable dependency graph is `milestones/DAG.json`; every edge
 names the test that verifies the dependency, so the graph is checked by
 the suite rather than decorative. `milestones/trace.jsonl` records the
 delivery replay of each checkpoint with timestamp and measured wait time.
-Token fields there are null with an explanatory note, because the replay
-is a scripted verification and inventing token counts would be false
-evidence. The model trial under `checks/` records its own timing the same
-honest way.
+Token fields there are zero with an explanatory note, because the replay
+is a scripted verification that spends no model tokens. The model trial
+under `checks/` records its own timing the same honest way.

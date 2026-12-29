@@ -5,6 +5,7 @@ patch or mutant can never contaminate the delivered tree. Results are the
 real unittest exit code and output tail, nothing is summarised by hand.
 """
 
+import importlib.util
 import pathlib
 import re
 import shutil
@@ -16,18 +17,27 @@ import time
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 
+def _load_patch_applier():
+    spec = importlib.util.spec_from_file_location(
+        "apply_patch", ROOT / "solution" / "apply_patch.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.apply_patch
+
+
+apply_patch = _load_patch_applier()
+
+
 def make_sandbox(patch_name=None, engine_transform=None):
     sandbox = pathlib.Path(tempfile.mkdtemp(prefix="checkout-check-"))
     shutil.copytree(ROOT / "workspace", sandbox / "workspace")
     shutil.copytree(ROOT / "tests", sandbox / "tests")
     if patch_name:
         patch = ROOT / "solution" / patch_name
-        applied = subprocess.run(
-            ["git", "apply", str(patch)], cwd=sandbox,
-            capture_output=True, text=True)
-        if applied.returncode != 0:
-            raise RuntimeError("patch %s failed: %s"
-                               % (patch_name, applied.stderr[:400]))
+        try:
+            apply_patch(patch, sandbox)
+        except (OSError, ValueError) as exc:
+            raise RuntimeError("patch %s failed: %s" % (patch_name, exc))
     if engine_transform is not None:
         engine_path = sandbox / "workspace" / "checkout" / "engine.py"
         source = engine_path.read_text(encoding="utf-8")

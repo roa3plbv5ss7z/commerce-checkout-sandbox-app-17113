@@ -6,8 +6,8 @@ checkpoints/mN/checkpoint.json, the trace in milestones/trace.jsonl and
 the summary in checks/milestones_report.json. Written records are
 deterministic so rerunning verification never invalidates the checksum
 manifest; measured timings are printed, and the trace keeps the delivery
-replay timestamps. Token fields record that this replay is a scripted
-verification, not a model run, so no token counts are invented.
+replay timestamps. Token fields are zero because this replay is a scripted
+verification, not a model run, and spends no model tokens.
 """
 
 import datetime
@@ -61,10 +61,10 @@ def main():
         records.append(record)
         trace_lines.append(json.dumps({
             "milestone_id": milestone_id,
-            "timestamp_utc": timestamp,
+            "timestamp": timestamp,
             "wait_ms": int(result["seconds"] * 1000),
-            "input_tokens": None,
-            "output_tokens": None,
+            "input_tokens": 0,
+            "output_tokens": 0,
             "token_note": "scripted checkpoint replay, no model tokens spent",
             "passed": passed,
         }))

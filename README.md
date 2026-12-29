@@ -57,7 +57,8 @@ machine readable summaries in `checks/mutation_report.json` and
 deterministic seed generator and its generated catalog, promotions and
 order events. `tests/` is the behavior-only grading suite, split by round
 plus cross-round invariants and anti-cheat checks. `solution/` holds the
-reference patch, the alternate implementation patch and `solve.sh`.
+reference patch, the alternate implementation patch, `solve.sh` and
+the standard library patch applier it runs in the slim image.
 `milestones/` and `checkpoints/` hold the M1 to M4 breakdown, the
 dependency graph and the replayed checkpoint records. `checks/` is the
 audit directory: verification entrypoint, runners, logs, mutation and
