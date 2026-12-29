@@ -1,0 +1,4 @@
+{"milestone_id": "m1", "timestamp_utc": "2026-12-29T14:58:35.660811+00:00", "wait_ms": 58, "input_tokens": null, "output_tokens": null, "token_note": "scripted checkpoint replay, no model tokens spent", "passed": true}
+{"milestone_id": "m2", "timestamp_utc": "2026-12-29T14:58:35.875130+00:00", "wait_ms": 59, "input_tokens": null, "output_tokens": null, "token_note": "scripted checkpoint replay, no model tokens spent", "passed": true}
+{"milestone_id": "m3", "timestamp_utc": "2026-12-29T14:58:36.091882+00:00", "wait_ms": 63, "input_tokens": null, "output_tokens": null, "token_note": "scripted checkpoint replay, no model tokens spent", "passed": true}
+{"milestone_id": "m4", "timestamp_utc": "2026-12-29T14:58:36.305641+00:00", "wait_ms": 61, "input_tokens": null, "output_tokens": null, "token_note": "scripted checkpoint replay, no model tokens spent", "passed": true}

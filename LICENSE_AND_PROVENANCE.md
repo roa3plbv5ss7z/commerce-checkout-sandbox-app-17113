@@ -46,8 +46,11 @@ provided the copyright and permission notices are retained.
 ## Traceability
 
 `checks/checksums.sha256` lists the SHA-256 of every delivered file
-except the manifest itself, so any later copy can be verified byte for
-byte with `sha256sum -c checks/checksums.sha256`. The delivery runner
-also writes `audit/SHA256SUMS` over the same tree. Check logs under
+except the manifest itself and the runner-generated `audit/SHA256SUMS`,
+so any later copy can be verified byte for byte with
+`sha256sum -c checks/checksums.sha256`. The delivery runner also writes
+`audit/SHA256SUMS` over the same tree. Check logs and reports are
+written deterministically, so rerunning `python3 verify.py offline`
+leaves every listed file byte-identical. Check logs under
 `checks/` record the exact commands and outputs from the delivery run;
 nothing in them was transcribed by hand.

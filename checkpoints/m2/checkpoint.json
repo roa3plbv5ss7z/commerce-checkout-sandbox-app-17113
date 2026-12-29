@@ -1,0 +1,22 @@
+{
+  "milestone_id": "m2",
+  "depends_on": [
+    "m1"
+  ],
+  "test_file": "test_round2.py",
+  "tests_run": 12,
+  "exit_code": 0,
+  "shared_checks": [
+    {
+      "test_file": "test_invariants.py",
+      "tests_run": 6,
+      "exit_code": 0
+    },
+    {
+      "test_file": "test_anti_cheat.py",
+      "tests_run": 3,
+      "exit_code": 0
+    }
+  ],
+  "passed": true
+}

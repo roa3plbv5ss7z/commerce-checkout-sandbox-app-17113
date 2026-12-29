@@ -1,0 +1,31 @@
+{
+  "components": [
+    {
+      "name": "python base image",
+      "version": "3.12.7-slim-bookworm",
+      "spdx": "PSF-2.0"
+    },
+    {
+      "name": "python standard library",
+      "version": "3.12.7",
+      "spdx": "PSF-2.0"
+    },
+    {
+      "name": "commerce-checkout-sandbox-app",
+      "version": "1.0.0",
+      "spdx": "MIT"
+    }
+  ],
+  "third_party_packages": [],
+  "copyleft_dependencies": [],
+  "workspace_imports": [
+    "checkout",
+    "copy",
+    "engine",
+    "json",
+    "pathlib",
+    "random",
+    "sys"
+  ],
+  "problems": []
+}

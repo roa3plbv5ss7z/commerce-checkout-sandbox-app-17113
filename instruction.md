@@ -91,7 +91,8 @@ to line net with the same largest remainder rule. Line refundable amounts
 sum exactly to the paid total.
 
 `refund(order_id, sku, qty, parcel_id=None)` refunds part of a line and
-returns the amount for this call plus the cumulative refunded total.
+returns a dict with `order_id`, `sku`, `qty`, `amount_cents` for this call
+and `cumulative_refund_cents` for the order total refunded so far.
 Refunding is cumulative-rounded: the refunded total for a line after k of
 n units is the line refundable amount times k over n, rounded half up, so
 refunding every unit returns the line refundable amount to the cent.
@@ -115,13 +116,18 @@ clamped to the remaining headroom.
 payment provider confirmation webhook. The amount must equal the order
 paid amount or it raises `ValueError`. The first call confirms the order;
 replaying the same transaction id for the same order and amount is a
-no-op that reports `duplicate` true and credits nothing. Reusing a
+no-op that reports `duplicate` true and credits nothing. The return dict
+carries `duplicate`, `credited_cents` (always 0, a callback confirms a
+capture, it never credits again) and `confirmed_cents`. Reusing a
 transaction id for a different order or amount raises `ValueError`. A
 callback never changes `paid_cents` and never adds a second capture to the
 ledger. `engine.ledger` records captures, refunds, protection payments and
 callback confirmations. `get_events()` returns the append-only event log
-with sequence number, virtual timestamp, kind, order id, amount and key
-for reservations, orders, parcels, refunds, protection and callbacks.
+with sequence number, virtual timestamp, kind, order id, amount and key.
+Event kinds are `reservation_created`, `reservation_released`,
+`reservation_expired`, `reservation_consumed`, `order_placed`,
+`parcel_shipped`, `refund_issued`, `price_protection_paid`,
+`payment_callback_confirmed` and `payment_callback_replayed`.
 
 ## Checkpoints
 

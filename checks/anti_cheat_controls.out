@@ -1,0 +1,5 @@
+control:promo_order_reversed: exit=1 tests=45 result=FAIL expected=FAIL failures=1 | threshold tested against gross subtotal instead of after-category
+control:reservation_never_expires: exit=1 tests=45 result=FAIL expected=FAIL failures=1 | expiry comparison disabled so held stock never returns
+control:refund_uncapped: exit=1 tests=45 result=FAIL expected=FAIL failures=2 | shared refund and protection cap removed from refund path
+control:callback_replay_credits: exit=1 tests=45 result=FAIL expected=FAIL failures=1 | replayed callback credits the paid amount a second time
+control:tax_truncated: exit=1 tests=45 result=FAIL expected=FAIL failures=2 | tax rounded down instead of half up

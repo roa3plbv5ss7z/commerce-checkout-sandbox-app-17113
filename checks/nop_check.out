@@ -1,0 +1,7 @@
+nop: exit=1 tests=45 result=FAIL expected=FAIL failures=13, errors=25
+AssertionError: 0 != 300
+
+----------------------------------------------------------------------
+Ran 45 tests
+
+FAILED (failures=13, errors=25)

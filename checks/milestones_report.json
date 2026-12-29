@@ -1,0 +1,91 @@
+{
+  "milestones": [
+    {
+      "milestone_id": "m1",
+      "depends_on": [],
+      "test_file": "test_round1.py",
+      "tests_run": 9,
+      "exit_code": 0,
+      "shared_checks": [
+        {
+          "test_file": "test_invariants.py",
+          "tests_run": 6,
+          "exit_code": 0
+        },
+        {
+          "test_file": "test_anti_cheat.py",
+          "tests_run": 3,
+          "exit_code": 0
+        }
+      ],
+      "passed": true
+    },
+    {
+      "milestone_id": "m2",
+      "depends_on": [
+        "m1"
+      ],
+      "test_file": "test_round2.py",
+      "tests_run": 12,
+      "exit_code": 0,
+      "shared_checks": [
+        {
+          "test_file": "test_invariants.py",
+          "tests_run": 6,
+          "exit_code": 0
+        },
+        {
+          "test_file": "test_anti_cheat.py",
+          "tests_run": 3,
+          "exit_code": 0
+        }
+      ],
+      "passed": true
+    },
+    {
+      "milestone_id": "m3",
+      "depends_on": [
+        "m2"
+      ],
+      "test_file": "test_round3.py",
+      "tests_run": 7,
+      "exit_code": 0,
+      "shared_checks": [
+        {
+          "test_file": "test_invariants.py",
+          "tests_run": 6,
+          "exit_code": 0
+        },
+        {
+          "test_file": "test_anti_cheat.py",
+          "tests_run": 3,
+          "exit_code": 0
+        }
+      ],
+      "passed": true
+    },
+    {
+      "milestone_id": "m4",
+      "depends_on": [
+        "m3"
+      ],
+      "test_file": "test_round4.py",
+      "tests_run": 8,
+      "exit_code": 0,
+      "shared_checks": [
+        {
+          "test_file": "test_invariants.py",
+          "tests_run": 6,
+          "exit_code": 0
+        },
+        {
+          "test_file": "test_anti_cheat.py",
+          "tests_run": 3,
+          "exit_code": 0
+        }
+      ],
+      "passed": true
+    }
+  ],
+  "all_passed": true
+}

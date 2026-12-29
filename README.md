@@ -36,7 +36,7 @@ python3 verify.py offline
 
 That single command replays the evidence chain on the host: the empty
 baseline fails the grading suite, the reference patch and the alternate
-implementation patch both pass all 40 tests, five cheating controls are
+implementation patch both pass all 45 tests, five cheating controls are
 rejected, 28 semantic mutants are run against the suite, the four
 milestone checkpoints replay in dependency order, the SPDX inventory is
 rescanned and `sha256sum -c checks/checksums.sha256` confirms every file.
