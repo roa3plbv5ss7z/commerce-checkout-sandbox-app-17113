@@ -5,6 +5,8 @@ difficulty: expert
 stack:
   app: "Python 3.12.7 standard library only"
   runtime: "python:3.12.7-slim-bookworm"
+  database: "postgres:16-alpine with SQL migrations in workspace/db"
+  cache: "redis:7.2-alpine catalog read cache only"
 seed: 17113
 fixtures: {products: 120, promos: 36, order_events: 800}
 time_limit_hours: 60

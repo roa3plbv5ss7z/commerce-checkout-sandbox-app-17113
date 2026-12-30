@@ -1,22 +1,55 @@
+--- a/workspace/checkout/checkout_orchestrator.py
++++ b/workspace/checkout/checkout_orchestrator.py
+@@ -7,11 +7,9 @@
+ catalog. Stock is decremented once, and a reservation consumed by its own
+ order is not released back by the clock.
+ 
+-Starting tree state: this module assembles quotes from the service
+-modules, but the engine still runs its legacy gross-only quote path and
+-does not place orders through here, so the assembled path and the public
+-path disagree. Wiring the engine through the orchestrator, with the
+-module defects fixed, is the maintenance work.
++The engine validates carts and promotions through the same catalog, cart
++and registry objects this orchestrator reads, so the assembled quote path
++and the public path share one state instead of drifting apart.
+ """
+ 
+ import copy
 --- a/workspace/checkout/engine.py
 +++ b/workspace/checkout/engine.py
-@@ -1,31 +1,88 @@
+@@ -1,21 +1,12 @@
 -"""Baseline checkout workspace handed to the candidate.
+-
+-The service modules around this engine are real: catalog models, cart
+-service, promotion pricing, tax, shipping, reservations, refunds, ledger,
+-events, database adapter and the HTTP surface. This engine is the legacy
+-entry point that has not caught up with them. It validates carts through
+-the catalog and cart service, but its quote path still totals the gross
+-amount only, and reservation, order placement, shipment, refund, price
+-protection and payment callbacks are the four maintenance rounds in
+-instruction.md, intentionally unimplemented in this starting point.
+-
+-That split is the starting defect. The orchestrator can assemble a full
+-quote from the modules, yet the public path bypasses it, and several
+-modules carry their own seeded coupling defects (threshold tested on the
+-gross subtotal, reservation expiry strict at the boundary, per-unit
+-refund flooring, callback replay reporting a second credit). Fixing the
+-public behaviour means wiring this engine through the modules and
+-correcting those defects without breaking earlier rounds.
 +"""Commerce checkout engine, four-round maintenance task.
- 
--Round 1 pricing is only sketched here: the cart totals its gross amount and
--nothing else. Tax, shipping tiers, promotion stacking, reservations, split
--shipment, partial refunds, price protection and payment callbacks are the
--four maintenance rounds described in instruction.md and are intentionally
--unimplemented in this starting point.
++
 +All money is integer cents. Tax is rounded half up once per line on the
 +discounted line net. Promotions apply in a fixed order: category percent
 +first, then threshold fixed amounts, then a coupon. Orders freeze a price
 +and promotion snapshot; refunds and price protection share one cap ledger
-+bounded by the amount actually paid.
++bounded by the amount actually paid. Catalog validation, cart storage
++and the promotion registry come from the service modules, shared with
++the orchestrator, so public behaviour and module state stay in sync.
  """
  
  import copy
+@@ -29,11 +20,42 @@
+ from checkout.pricing_promotions import PromotionRegistry
  
  
 +def _round_half_up(numerator, denominator):
@@ -51,17 +84,26 @@
 +    LOW_SHIPPING_FEE = 899
 +
      def __init__(self, catalog, now=0):
-         self.catalog = copy.deepcopy(catalog)
-         self.stock = {sku: int(item["stock"]) for sku, item in catalog.items()}
+         self.catalog_model = Catalog(catalog)
+-        self.catalog = self.catalog_model.snapshot()
+-        self.stock = self.catalog_model.stock_view()
++        self.catalog = copy.deepcopy(catalog)
++        self.stock = {sku: int(item["stock"]) for sku, item in catalog.items()}
 +        self.reserved = {sku: 0 for sku in catalog}
-         self.carts = {}
-         self.promos = {}
+         self.cart_service = CartService(self.catalog_model)
+         self.registry = PromotionRegistry()
+         self.reservation_book = ReservationBook(self.stock)
+@@ -44,31 +66,117 @@
+             self.reservation_book, self.ledger_repo, self.event_log)
+         self.carts = self.cart_service.carts
+         self.promos = self.registry.promos
 +        self.reservations = {}
          self.orders = {}
          self.ledger = []
          self.events = []
 +        self.callbacks = {}
          self.now = int(now)
+-
 +        self._order_seq = 0
 +        self._parcel_seq = 0
 +        self._reservation_seq = 0
@@ -78,33 +120,27 @@
 +            "amount_cents": amount_cents,
 +            "key": key,
 +        })
- 
--    def add_to_cart(self, cart_id, sku, qty):
++
 +    def _require_sku(self, sku):
-         if sku not in self.catalog:
-             raise KeyError("unknown sku: %s" % sku)
++        if sku not in self.catalog:
++            raise KeyError("unknown sku: %s" % sku)
 +
 +    @staticmethod
 +    def _require_qty(qty):
-         if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
-             raise ValueError("qty must be a positive integer")
++        if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
++            raise ValueError("qty must be a positive integer")
 +
 +    # -- round 1: cart pricing -------------------------------------------
-+    def add_to_cart(self, cart_id, sku, qty):
-+        self._require_sku(sku)
-+        self._require_qty(qty)
-         cart = self.carts.setdefault(cart_id, {})
-         cart[sku] = cart.get(sku, 0) + qty
-         return dict(cart)
-@@ -33,11 +90,17 @@
+     def add_to_cart(self, cart_id, sku, qty):
+         return self.cart_service.add(cart_id, sku, qty)
+ 
      def quote(self, cart_id, promo_codes=(), coupon_cents=0):
-         cart = self.carts.get(cart_id, {})
-         lines = []
--        subtotal = 0
-         for sku, qty in cart.items():
-             item = self.catalog[sku]
-             gross = item["price_cents"] * qty
--            subtotal += gross
+-        lines = self.cart_service.gross_lines(cart_id)
++        cart = self.carts.get(cart_id, {})
++        lines = []
++        for sku, qty in cart.items():
++            item = self.catalog[sku]
++            gross = item["price_cents"] * qty
 +            category_discount = 0
 +            remaining = gross
 +            for code in promo_codes:
@@ -113,22 +149,17 @@
 +                    cut = _round_half_up(remaining * promo["bps"], 10000)
 +                    category_discount += cut
 +                    remaining -= cut
-             lines.append({
-                 "sku": sku,
-                 "qty": qty,
-@@ -45,28 +108,64 @@
-                 "tax_bps": item["tax_bps"],
-                 "unit_price_cents": item["price_cents"],
-                 "gross_cents": gross,
--                "category_discount_cents": 0,
--                "shared_discount_cents": 0,
--                "discount_cents": 0,
--                "net_cents": gross,
--                "tax_cents": 0,
++            lines.append({
++                "sku": sku,
++                "qty": qty,
++                "category": item["category"],
++                "tax_bps": item["tax_bps"],
++                "unit_price_cents": item["price_cents"],
++                "gross_cents": gross,
 +                "category_discount_cents": category_discount,
 +                "net_after_category_cents": remaining,
-             })
-+        subtotal = sum(line["gross_cents"] for line in lines)
++            })
+         subtotal = sum(line["gross_cents"] for line in lines)
 +        category_discount_total = sum(line["category_discount_cents"] for line in lines)
 +        after_category = subtotal - category_discount_total
 +
@@ -189,13 +220,9 @@
 +    # -- round 2: promotions and stock reservations ----------------------
      def register_promo(self, code, kind, category=None, bps=0,
                         threshold_cents=0, off_cents=0):
-+        if kind not in ("category_percent", "threshold_fixed"):
-+            raise ValueError("unknown promo kind: %s" % kind)
-         self.promos[code] = {
-             "kind": kind,
-             "category": category,
-@@ -76,42 +175,235 @@
-         }
+         self.registry.register(code, kind, category=category, bps=bps,
+@@ -76,42 +184,236 @@
+                                off_cents=off_cents)
  
      def available(self, sku):
 -        if sku not in self.catalog:
@@ -245,8 +272,10 @@
 +                self._release(reservation, "expired")
          return self.now
  
-     def place_order(self, cart_id, promo_codes=(), coupon_cents=0, reservation_id=None):
+-    def place_order(self, cart_id, promo_codes=(), coupon_cents=0,
+-                    reservation_id=None):
 -        raise NotImplementedError("round 2: order placement with snapshot")
++    def place_order(self, cart_id, promo_codes=(), coupon_cents=0, reservation_id=None):
 +        cart = self.carts.get(cart_id, {})
 +        if not cart:
 +            raise ValueError("cannot place an order for an empty cart")
@@ -337,6 +366,7 @@
  
      def refund(self, order_id, sku, qty, parcel_id=None):
 -        raise NotImplementedError("round 3: partial refunds")
+-
 +        self._require_qty(qty)
 +        order = self.orders[order_id]
 +        line = None
@@ -381,15 +411,16 @@
 +            "amount_cents": amount,
 +            "cumulative_refund_cents": order["refunded_cents"],
 +        }
- 
++
 +    # -- round 4: price protection and payment callbacks -----------------
      def update_price(self, sku, price_cents):
--        if sku not in self.catalog:
--            raise KeyError("unknown sku: %s" % sku)
+-        self.catalog_model.update_price(sku, price_cents, at=self.now)
+-        self.catalog = self.catalog_model.snapshot()
 +        self._require_sku(sku)
 +        if int(price_cents) < 0:
 +            raise ValueError("price cannot be negative")
-         self.catalog[sku]["price_cents"] = int(price_cents)
++        self.catalog_model.update_price(sku, int(price_cents), at=self.now)
++        self.catalog[sku]["price_cents"] = int(price_cents)
  
      def claim_price_protection(self, order_id):
 -        raise NotImplementedError("round 4: price protection")
@@ -442,3 +473,119 @@
  
      def get_events(self):
          return copy.deepcopy(self.events)
+--- a/workspace/checkout/inventory_reservation.py
++++ b/workspace/checkout/inventory_reservation.py
+@@ -5,10 +5,8 @@
+ stock is on-hand minus active holds. The clock is injected so expiry is
+ deterministic in tests and in the offline demo.
+ 
+-Starting tree defect, kept visible for the maintenance rounds: expiry
+-below uses a strict comparison, so a reservation whose expiry equals the
+-current time survives one extra tick and keeps stock locked. The
+-specification counts expiry at exactly now as expired.
++Expiry at exactly now counts as expired, so advancing the clock to a
++reservation deadline releases its stock in the same step.
+ """
+ 
+ import copy
+@@ -69,7 +67,7 @@
+     def expire_due(self, now):
+         expired = []
+         for reservation_id, record in self.reservations.items():
+-            if record["status"] == "active" and record["expires_at"] < now:
++            if record["status"] == "active" and record["expires_at"] <= now:
+                 self._close(reservation_id, "expired")
+                 expired.append(reservation_id)
+         return expired
+--- a/workspace/checkout/payment_idempotency.py
++++ b/workspace/checkout/payment_idempotency.py
+@@ -6,10 +6,8 @@
+ credits nothing, because the capture already happened at placement.
+ Reusing a transaction id for a different order or amount is an error.
+ 
+-Starting tree defect, kept visible for the maintenance rounds: the replay
+-branch below reports the paid amount as credited again. Any caller that
+-trusts credited_cents would double-count revenue on a routine webhook
+-retry, which is exactly the failure this module exists to prevent.
++The replay branch reports zero credited cents, so a routine webhook
++retry can never double-count revenue.
+ """
+ 
+ import copy
+@@ -31,7 +29,7 @@
+                     "transaction id reused for a different order or amount")
+             return {
+                 "duplicate": True,
+-                "credited_cents": int(amount_cents),
++                "credited_cents": 0,
+                 "confirmed_cents": int(amount_cents),
+             }
+         record = {
+--- a/workspace/checkout/pricing_promotions.py
++++ b/workspace/checkout/pricing_promotions.py
+@@ -6,11 +6,9 @@
+ Shared discounts (threshold and coupon) are allocated across lines in
+ proportion to the line net after category discounts.
+ 
+-Starting tree defect, kept visible for the maintenance rounds: the
+-threshold test below reads the gross subtotal, while the specification
+-tests the threshold against the subtotal after category discounts and
+-earlier threshold cuts. Quotes that mix a category promotion with a
+-threshold promotion therefore grant the threshold cut too early.
++The threshold test reads the subtotal after category discounts and
++earlier threshold cuts, never the gross subtotal, so a category promotion
++cannot pull a cart over a threshold it no longer reaches.
+ """
+ 
+ from checkout.money_allocation import allocate, round_half_up
+@@ -100,7 +98,7 @@
+             promo = self.registry.get(code)
+             if promo["kind"] != "threshold_fixed":
+                 continue
+-            if subtotal - threshold_discount >= promo["threshold_cents"]:
++            if after_category - threshold_discount >= promo["threshold_cents"]:
+                 room = after_category - threshold_discount
+                 threshold_discount += min(promo["off_cents"], max(room, 0))
+         return threshold_discount
+--- a/workspace/checkout/refund_engine.py
++++ b/workspace/checkout/refund_engine.py
+@@ -7,11 +7,9 @@
+ for the line is the refundable amount times k over n, rounded half up,
+ so refunding every unit returns the refundable amount to the cent.
+ 
+-Starting tree defect, kept visible for the maintenance rounds: the
+-per-unit path below floors the unit value before multiplying, so a line
+-refunded unit by unit leaks cents against the snapshot. The cumulative
+-helper in money_allocation already implements the specified rule; this
+-module does not call it yet.
++The refund path uses the cumulative helper in money_allocation, so a
++line refunded unit by unit returns its refundable amount to the cent
++instead of leaking cents through per-unit flooring.
+ """
+ 
+ from checkout.money_allocation import allocate, cumulative_share
+@@ -44,8 +42,8 @@
+             raise ValueError("refund qty must be positive")
+         if line["refunded_qty"] + qty > line["qty"]:
+             raise ValueError("refunding more units than ordered")
+-        unit_value = line["refundable_cents"] // line["qty"]
+-        return unit_value * qty
++        target = self.cumulative_target(line, qty)
++        return target - line.get("refunded_cents", 0)
+ 
+     def cumulative_target(self, line, qty):
+         return cumulative_share(line["refundable_cents"],
+--- a/workspace/checkout/tax_calculator.py
++++ b/workspace/checkout/tax_calculator.py
+@@ -6,9 +6,8 @@
+ charging, and a reporting conversion is derived only for display, never
+ fed back into totals.
+ 
+-Known coupling risk in the starting tree: the legacy quote path in the
+-engine truncates tax instead of using this module, so quoted tax and the
+-tax recorded on placed orders can disagree by a cent per line.
++The engine quote path and the order snapshot share this rounding rule, so
++quoted tax and recorded tax agree to the cent per line.
+ """
+ 
+ from checkout.money_allocation import convert_cents, round_half_up

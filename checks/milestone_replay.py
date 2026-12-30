@@ -5,9 +5,10 @@ anti-cheat files in a fresh sandbox. Checkpoint records land in
 checkpoints/mN/checkpoint.json, the trace in milestones/trace.jsonl and
 the summary in checks/milestones_report.json. Written records are
 deterministic so rerunning verification never invalidates the checksum
-manifest; measured timings are printed, and the trace keeps the delivery
-replay timestamps. Token fields are zero because this replay is a scripted
-verification, not a model run, and spends no model tokens.
+manifest. The trace is written on the first replay after it is removed and
+records the real UTC timestamp, the measured wait in milliseconds and the
+test summary of that run. Token fields are zero because this stage is a
+local verification run with no model call.
 """
 
 import datetime
@@ -59,13 +60,21 @@ def main():
         (checkpoint_dir / "checkpoint.json").write_text(
             json.dumps(record, indent=2) + "\n", encoding="utf-8")
         records.append(record)
+        measured_seconds = result["seconds"] + sum(
+            item["seconds"] for item in shared_results)
         trace_lines.append(json.dumps({
             "milestone_id": milestone_id,
             "timestamp": timestamp,
-            "wait_ms": int(result["seconds"] * 1000),
+            "wait_ms": int(measured_seconds * 1000),
             "input_tokens": 0,
             "output_tokens": 0,
-            "token_note": "scripted checkpoint replay, no model tokens spent",
+            "token_note": "local verification stage, no model call",
+            "tests_run": result["tests_run"],
+            "shared_tests_run": sum(item["tests_run"]
+                                    for item in shared_results),
+            "exit_code": result["exit_code"],
+            "summary": "%s round tests plus invariants and anti-cheat, "
+                       "exit %d" % (pattern, result["exit_code"]),
             "passed": passed,
         }))
         print("%s tests=%d exit=%d passed=%s seconds=%.3f"

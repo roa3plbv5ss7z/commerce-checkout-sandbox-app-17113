@@ -99,7 +99,7 @@ def main():
     print("mutants=%d killed=%d kill_rate=%.4f seconds=%.3f"
           % (report["mutants_total"], killed_count, report["kill_rate"],
              time.monotonic() - started))
-    return 0 if report["kill_rate"] >= 0.85 else 1
+    return 0 if report["kill_rate"] >= 0.88 else 1
 
 
 if __name__ == "__main__":

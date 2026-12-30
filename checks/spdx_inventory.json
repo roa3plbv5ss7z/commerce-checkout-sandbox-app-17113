@@ -14,6 +14,16 @@
       "name": "commerce-checkout-sandbox-app",
       "version": "1.0.0",
       "spdx": "MIT"
+    },
+    {
+      "name": "postgres compose service",
+      "version": "16-alpine",
+      "spdx": "PostgreSQL"
+    },
+    {
+      "name": "redis compose service",
+      "version": "7.2-alpine",
+      "spdx": "BSD-3-Clause"
     }
   ],
   "third_party_packages": [],
@@ -21,7 +31,9 @@
   "workspace_imports": [
     "checkout",
     "copy",
+    "dataclasses",
     "engine",
+    "fractions",
     "json",
     "pathlib",
     "random",

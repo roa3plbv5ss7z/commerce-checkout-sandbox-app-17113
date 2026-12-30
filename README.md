@@ -1,20 +1,24 @@
 # commerce-checkout-sandbox-app
 
-Runbook entry, one offline path. Build the pinned container, run the
-clean-room demo, then tear everything down:
+Runbook entry, one offline path. Build the pinned app image, start the
+compose stack, run the clean-room demo, then tear everything down:
 
 ```bash
-docker build -t commerce-checkout:1.0.0 .
-docker run --rm --network none commerce-checkout:1.0.0
-docker rmi commerce-checkout:1.0.0
+docker compose build --no-cache
+docker compose run --rm app
+docker compose down -v --rmi local
 ```
 
-The compose route is equivalent: `docker compose build --no-cache`, then
-`docker compose run --rm app`, then `docker compose down --rmi local`.
-The image carries only `workspace/` and `instruction.md`; the grading
-tests, solution patches, checkpoints and check logs never enter the solve
-container. There are no package installs in the build, no network calls at
-run time and no credentials anywhere in the package.
+The stack has three services on an internal network with no published
+ports: the app, Postgres 16 applying the SQL migrations in
+`workspace/db/migrations/` through the init script on first boot, and
+Redis 7.2 as a catalog read cache only. The app image carries only
+`workspace/` and `instruction.md`; the grading tests, solution patches,
+checkpoints and check logs never enter the solve container, and
+`.dockerignore` keeps them out of the build context. There are no package
+installs in the build, no external network calls at run time and no
+credentials anywhere in the package. The database uses trust auth inside
+the isolated compose network only.
 
 ## What this task is
 
@@ -54,8 +58,11 @@ machine readable summaries in `checks/mutation_report.json` and
 ## Layout
 
 `workspace/` is the candidate starting point: the baseline engine, the
-deterministic seed generator and its generated catalog, promotions and
-order events. `tests/` is the behavior-only grading suite, split by round
+service modules around it (catalog, cart, pricing, tax, shipping,
+reservations, orchestration, payment idempotency, refunds, ledger, events,
+database adapter, HTTP API), the SQL migrations and init script under
+`workspace/db/`, the deterministic seed generator and its generated
+catalog, promotions and order events. `tests/` is the behavior-only grading suite, split by round
 plus cross-round invariants and anti-cheat checks. `solution/` holds the
 reference patch, the alternate implementation patch, `solve.sh` and
 the standard library patch applier it runs in the slim image.
@@ -67,9 +74,12 @@ manifest.
 
 ## Reproducibility notes
 
-Base image pinned to `python:3.12.7-slim-bookworm`. Code uses only the
-Python standard library, so the dependency license surface is empty and
-the SPDX scan has nothing copyleft to find. Seed 17113 rebuilds identical
+Base image pinned to `python:3.12.7-slim-bookworm`, database pinned to
+`postgres:16-alpine`, cache pinned to `redis:7.2-alpine`. Code uses only
+the Python standard library and imports no database driver, so the
+dependency license surface is empty and the SPDX scan has nothing
+copyleft to find. Postgres and Redis run as separate compose services
+under their own permissive licenses, recorded in the provenance file. Seed 17113 rebuilds identical
 fixtures with `python3 workspace/seed/generate_seed.py`. The virtual clock
 is injected, so reservation expiry and event timestamps are deterministic.
 Resource envelope for verification is 2 vCPU and 4 GB RAM; the full

@@ -1,9 +1,59 @@
-# Single isolated solve container. No network, no volumes, no credentials.
-# Build once from the pinned base image, run the offline demo, then remove
-# the container and image for a clean teardown.
+# Offline multi-component environment. The app image is built from the
+# pinned base with no package installs. Postgres holds the durable schema
+# from workspace/db/migrations, applied by the init script on first boot.
+# Redis is a catalog read cache only, never a source of truth for stock or
+# money. No service publishes a host port and the backend network is
+# internal, so the stack runs with no external network access. Teardown
+# with docker compose down -v --rmi local removes containers, the volume
+# and the locally built image.
 services:
   app:
     build: .
     image: commerce-checkout:1.0.0
-    network_mode: none
     command: ["python3", "workspace/run_demo.py"]
+    environment:
+      DATABASE_HOST: db
+      DATABASE_PORT: "5432"
+      DATABASE_NAME: checkout
+      DATABASE_USER: checkout
+      CACHE_HOST: cache
+      CACHE_PORT: "6379"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    networks:
+      - backend
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: checkout
+      POSTGRES_USER: checkout
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./workspace/db/init:/docker-entrypoint-initdb.d:ro
+      - ./workspace/db/migrations:/docker-entrypoint-initdb.d/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U checkout -d checkout"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    networks:
+      - backend
+  cache:
+    image: redis:7.2-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+    networks:
+      - backend
+networks:
+  backend:
+    internal: true
+volumes:
+  db-data:

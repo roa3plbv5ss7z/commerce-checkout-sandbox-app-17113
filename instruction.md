@@ -6,9 +6,17 @@ every earlier rule keeps applying. A rewrite that drops an earlier invariant
 fails the later checkpoints, which is the point of the exercise: the hard
 part is judging where a change lands and what it can silently break.
 
-Work in `workspace/`. The public surface is
-`checkout.engine.CheckoutEngine`, constructed with a catalog dict and a
-virtual clock start:
+Work in `workspace/`. The starting tree is a small service, not a single
+file: `workspace/checkout/` holds catalog models, cart service, money
+allocation, promotion pricing, tax calculation, shipping policy, inventory
+reservations, checkout orchestration, payment idempotency, the refund
+engine, the ledger repository, the event log, the database adapter and a
+transport-neutral HTTP API, and `workspace/db/migrations/` holds the SQL
+schema the compose Postgres service applies on first boot. The engine is
+the legacy entry point that has not caught up with those modules, and a
+few modules carry seeded coupling defects that their docstrings name. The
+public surface is `checkout.engine.CheckoutEngine`, constructed with a
+catalog dict and a virtual clock start:
 
 ```python
 CheckoutEngine(catalog, now=1700000000)
@@ -16,8 +24,11 @@ CheckoutEngine(catalog, now=1700000000)
 #                 "tax_bps": int, "stock": int}
 ```
 
-All money is integer cents. No floats for money, no network, no third
-party packages; the Python standard library is the whole toolbox. The seed
+All money is integer cents. No floats for money, no network calls from
+the workspace code, no third party packages; the Python standard library
+is the whole toolbox. The compose stack adds Postgres for the durable
+schema and Redis as a catalog read cache only; neither is needed to run
+the offline tests, and stock and money truth never lives in the cache. The seed
 in `workspace/seed/` (120 products, 36 promotion rules, 800 synthetic order
 events, fixed seed 17113) is synthetic and rebuildable with
 `python3 workspace/seed/generate_seed.py`.

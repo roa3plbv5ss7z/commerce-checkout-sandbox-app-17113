@@ -12,7 +12,7 @@ case "$mode" in
   docker)
     docker compose build --no-cache
     docker compose run --rm app
-    docker compose down --rmi local
+    docker compose down -v --rmi local
     ;;
   *)
     echo "usage: sh checks/verify.sh [local|docker]" >&2
