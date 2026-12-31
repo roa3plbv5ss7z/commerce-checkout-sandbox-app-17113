@@ -135,6 +135,11 @@ class RedisCache:
         finally:
             client.close()
 
+    def update_catalog_entry(self, sku, payload):
+        catalog = self.get_catalog() or {}
+        catalog[sku] = payload
+        return self.put_catalog(catalog)
+
     def invalidate_catalog(self):
         if not self.configured:
             self._memory.pop("checkout:catalog", None)

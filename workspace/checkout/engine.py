@@ -168,7 +168,7 @@ class CheckoutEngine(InfraMixin):
         self.catalog_model.update_price(sku, price_cents, at=self.now)
         self.catalog = self.catalog_model.snapshot()
         if self.cache_store.configured:
-            self.cache_store.invalidate_catalog()
+            self.cache_store.update_catalog_entry(sku, self.catalog[sku])
 
     def claim_price_protection(self, order_id):
         raise NotImplementedError("round 4: price protection")
