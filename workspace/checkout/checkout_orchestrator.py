@@ -7,11 +7,6 @@ snapshot that refunds and price protection later read instead of the live
 catalog. Stock is decremented once, and a reservation consumed by its own
 order is not released back by the clock.
 
-Starting tree state: this module assembles quotes from the service
-modules, but the engine still runs its legacy gross-only quote path and
-does not place orders through here, so the assembled path and the public
-path disagree. Wiring the engine through the orchestrator, with the
-module defects fixed, is the maintenance work.
 """
 
 import copy

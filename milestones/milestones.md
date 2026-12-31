@@ -28,12 +28,10 @@ refunded units, refunds and protection sharing the paid cap, callback
 confirmation with transaction id idempotency, event log completeness.
 Checkpoint evidence: `checkpoints/m4/checkpoint.json`.
 
-The machine readable dependency graph is `milestones/DAG.json`; every edge
-names the test that verifies the dependency, so the graph is checked by
-the suite rather than decorative. `milestones/trace.jsonl` records the
-delivery replay of each checkpoint with timestamp and measured wait time.
-Each trace line carries the real UTC timestamp, measured wait in
-milliseconds and the test summary of the run that produced it. Token
-fields are zero with an explanatory note, because that stage is a local
-verification run with no model call. The model trial under `checks/`
-records its own timing the same honest way.
+The machine readable dependency graph is `milestones/DAG.json`; every
+edge names the test that verifies the dependency, so the graph is
+checked by the suite rather than decorative. Each checkpoint
+directory carries a verify.sh that replays that milestone into a
+temporary output directory with PYTHONDONTWRITEBYTECODE=1 and
+python3 -B, checks the replay exit code explicitly, and never pipes
+a failing command into a summary that would swallow its status.

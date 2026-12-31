@@ -1,15 +1,15 @@
-"""Transport-neutral HTTP API surface for the checkout service.
+"""HTTP API routing for the checkout service.
 
 Handlers take a method, a path and a decoded JSON body, and return a
-status code with a JSON-ready dict. Keeping the transport out of this
-module means the offline tests and demo exercise the same routing and
-error mapping that a real server adapter would expose, with no socket
-code in the candidate workspace.
+status code with a JSON-ready dict. The ThreadingHTTPServer in
+http_server.py is the TCP transport; it delegates to this router, and
+the router delegates to the engine instance it was built with, so the
+socket path and the in-process path share routing and error mapping.
 
-Routes cover catalog reads, cart mutation, quoting, reservation, order
-placement, shipment, refund, price protection and the payment callback
-webhook. Errors map KeyError to 404 and ValueError to 422, and the
-callback route reports duplicate deliveries without crediting again.
+Routes cover health, catalog reads, cart mutation, quoting,
+reservation, order placement, shipment, refund, price protection, the
+payment callback webhook and the event log. Errors map KeyError to
+404, ValueError to 422 and infrastructure failures to 503.
 """
 
 import json
@@ -32,6 +32,10 @@ class CheckoutApi:
             ("POST", "/orders/price-protection", self._price_protection),
             ("POST", "/webhooks/payment-callback", self._callback),
             ("GET", "/events", self._events),
+            ("POST", "/carts/available", self._available),
+            ("POST", "/reservations/release", self._release_reservation),
+            ("POST", "/clock/advance", self._advance_time),
+            ("POST", "/catalog/price", self._update_price),
         ]
 
     def handle(self, method, path, body=None):
@@ -48,6 +52,9 @@ class CheckoutApi:
                 except NotImplementedError as exc:
                     return 501, {"error": "not_implemented",
                                  "detail": str(exc)}
+                except RuntimeError as exc:
+                    return 503, {"error": "unavailable",
+                                 "detail": str(exc)}
         return 404, {"error": "not_found", "detail": "no route %s %s"
                      % (method, path)}
 
@@ -60,6 +67,9 @@ class CheckoutApi:
         return status, json.dumps(payload, sort_keys=True)
 
     def _health(self, body):
+        health = getattr(self.engine, "health_status", None)
+        if health is not None:
+            return health()
         return {"status": "ok", "now": self.engine.now}
 
     def _catalog(self, body):
@@ -117,3 +127,18 @@ class CheckoutApi:
 
     def _events(self, body):
         return {"events": self.engine.get_events()}
+
+    def _available(self, body):
+        return {"sku": body["sku"],
+                "available": self.engine.available(body["sku"])}
+
+    def _release_reservation(self, body):
+        self.engine.release_reservation(body["reservation_id"])
+        return {"released": body["reservation_id"]}
+
+    def _advance_time(self, body):
+        return {"now": self.engine.advance_time(body["seconds"])}
+
+    def _update_price(self, body):
+        self.engine.update_price(body["sku"], body["price_cents"])
+        return {"sku": body["sku"], "price_cents": body["price_cents"]}

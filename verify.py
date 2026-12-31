@@ -7,6 +7,7 @@ SPDX scan and checksum manifest verification in order. Exit code 0 only
 when every stage passes.
 """
 
+import os
 import pathlib
 import subprocess
 import sys
@@ -14,10 +15,10 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent
 
 STAGES = [
-    ("matrix", [sys.executable, "checks/run_matrix.py"]),
-    ("mutation", [sys.executable, "checks/mutation_runner.py"]),
-    ("milestones", [sys.executable, "checks/milestone_replay.py"]),
-    ("spdx", [sys.executable, "checks/spdx_scan.py"]),
+    ("matrix", [sys.executable, "-B", "checks/run_matrix.py"]),
+    ("mutation", [sys.executable, "-B", "checks/mutation_runner.py"]),
+    ("milestones", [sys.executable, "-B", "checks/milestone_replay.py"]),
+    ("spdx", [sys.executable, "-B", "checks/spdx_scan.py"]),
     ("checksums", ["sha256sum", "-c", "checks/checksums.sha256"]),
 ]
 
@@ -28,7 +29,8 @@ def main(argv):
         return 2
     for name, command in STAGES:
         print("stage %s: %s" % (name, " ".join(command)))
-        proc = subprocess.run(command, cwd=ROOT)
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+        proc = subprocess.run(command, cwd=ROOT, env=env)
         if proc.returncode != 0:
             print("stage %s FAILED exit=%d" % (name, proc.returncode))
             return 1

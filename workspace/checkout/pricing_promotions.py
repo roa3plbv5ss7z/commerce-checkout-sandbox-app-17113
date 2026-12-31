@@ -6,11 +6,6 @@ line, then threshold fixed amounts in the order given, then the coupon.
 Shared discounts (threshold and coupon) are allocated across lines in
 proportion to the line net after category discounts.
 
-Starting tree defect, kept visible for the maintenance rounds: the
-threshold test below reads the gross subtotal, while the specification
-tests the threshold against the subtotal after category discounts and
-earlier threshold cuts. Quotes that mix a category promotion with a
-threshold promotion therefore grant the threshold cut too early.
 """
 
 from checkout.money_allocation import allocate, round_half_up

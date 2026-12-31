@@ -5,10 +5,6 @@ expires, it is released early, or its own order consumes it. Available
 stock is on-hand minus active holds. The clock is injected so expiry is
 deterministic in tests and in the offline demo.
 
-Starting tree defect, kept visible for the maintenance rounds: expiry
-below uses a strict comparison, so a reservation whose expiry equals the
-current time survives one extra tick and keeps stock locked. The
-specification counts expiry at exactly now as expired.
 """
 
 import copy

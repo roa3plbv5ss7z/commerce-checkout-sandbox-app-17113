@@ -1,17 +1,14 @@
 """Replay M1 to M4 checkpoints against the reference solution.
 
-Each milestone runs its round test file plus the cross-round invariant and
-anti-cheat files in a fresh sandbox. Checkpoint records land in
-checkpoints/mN/checkpoint.json, the trace in milestones/trace.jsonl and
-the summary in checks/milestones_report.json. Written records are
-deterministic so rerunning verification never invalidates the checksum
-manifest. The trace is written on the first replay after it is removed and
-records the real UTC timestamp, the measured wait in milliseconds and the
-test summary of that run. Token fields are zero because this stage is a
-local verification run with no model call.
+Each milestone runs its round test file plus the invariant and
+anti-cheat files in a fresh sandbox. Records are deterministic.
+With --out-dir, checkpoint records and the summary land under that
+directory instead of the delivered tree, so a checkpoint verify
+script can run without rewriting manifest-listed files. With
+--milestone, only that milestone replays.
 """
 
-import datetime
+import argparse
 import json
 import pathlib
 import sys
@@ -28,11 +25,17 @@ MILESTONES = [
 SHARED = ["test_invariants.py", "test_anti_cheat.py"]
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--milestone", choices=[item[0] for item in MILESTONES])
+    parser.add_argument("--out-dir")
+    args = parser.parse_args(argv)
+    out_root = pathlib.Path(args.out_dir) if args.out_dir else ROOT
+    selected = [item for item in MILESTONES
+                if args.milestone is None or item[0] == args.milestone]
     records = []
-    trace_lines = []
     all_ok = True
-    for milestone_id, pattern, depends_on in MILESTONES:
+    for milestone_id, pattern, depends_on in selected:
         result = run_variant(patch_name="reference.patch", pattern=pattern)
         shared_results = [
             run_variant(patch_name="reference.patch", pattern=shared)
@@ -41,7 +44,6 @@ def main():
         passed = result["exit_code"] == 0 and all(
             item["exit_code"] == 0 for item in shared_results)
         all_ok = all_ok and passed
-        timestamp = datetime.datetime.now(datetime.timezone.utc).isoformat()
         record = {
             "milestone_id": milestone_id,
             "depends_on": depends_on,
@@ -55,37 +57,19 @@ def main():
             ],
             "passed": passed,
         }
-        checkpoint_dir = ROOT / "checkpoints" / milestone_id
+        checkpoint_dir = out_root / "checkpoints" / milestone_id
         checkpoint_dir.mkdir(parents=True, exist_ok=True)
         (checkpoint_dir / "checkpoint.json").write_text(
             json.dumps(record, indent=2) + "\n", encoding="utf-8")
         records.append(record)
-        measured_seconds = result["seconds"] + sum(
-            item["seconds"] for item in shared_results)
-        trace_lines.append(json.dumps({
-            "milestone_id": milestone_id,
-            "timestamp": timestamp,
-            "wait_ms": int(measured_seconds * 1000),
-            "input_tokens": 0,
-            "output_tokens": 0,
-            "token_note": "local verification stage, no model call",
-            "tests_run": result["tests_run"],
-            "shared_tests_run": sum(item["tests_run"]
-                                    for item in shared_results),
-            "exit_code": result["exit_code"],
-            "summary": "%s round tests plus invariants and anti-cheat, "
-                       "exit %d" % (pattern, result["exit_code"]),
-            "passed": passed,
-        }))
-        print("%s tests=%d exit=%d passed=%s seconds=%.3f"
+        print("%s tests=%d exit=%d passed=%s"
               % (milestone_id, result["tests_run"], result["exit_code"],
-                 passed, result["seconds"]))
-    trace_path = ROOT / "milestones" / "trace.jsonl"
-    if not trace_path.exists():
-        trace_path.write_text("\n".join(trace_lines) + "\n", encoding="utf-8")
+                 passed))
     report = {"milestones": records, "all_passed": all_ok}
-    (ROOT / "checks" / "milestones_report.json").write_text(
-        json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    report_path = out_root / "checks" / "milestones_report.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(json.dumps(report, indent=2) + "\n",
+                           encoding="utf-8")
     print("milestones_ok=%s" % str(all_ok).lower())
     return 0 if all_ok else 1
 

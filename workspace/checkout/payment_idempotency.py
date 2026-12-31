@@ -6,10 +6,6 @@ for the same order and amount is a no-op that reports a duplicate and
 credits nothing, because the capture already happened at placement.
 Reusing a transaction id for a different order or amount is an error.
 
-Starting tree defect, kept visible for the maintenance rounds: the replay
-branch below reports the paid amount as credited again. Any caller that
-trusts credited_cents would double-count revenue on a routine webhook
-retry, which is exactly the failure this module exists to prevent.
 """
 
 import copy

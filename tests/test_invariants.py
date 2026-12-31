@@ -74,7 +74,7 @@ class CrossRoundInvariants(unittest.TestCase):
         self.assertEqual(len(seqs), len(set(seqs)))
 
     def test_seed_shape_and_determinism(self):
-        seed_dir = WORKSPACE / "seed"
+        seed_dir = ROOT / "fixtures"
         catalog = json.loads((seed_dir / "catalog.json").read_text())
         promos = json.loads((seed_dir / "promos.json").read_text())
         events = (seed_dir / "order_events.jsonl").read_text().strip().splitlines()
@@ -93,7 +93,7 @@ class CrossRoundInvariants(unittest.TestCase):
 
     def test_seed_catalog_is_orderable(self):
         catalog = json.loads(
-            (WORKSPACE / "seed" / "catalog.json").read_text())
+            (ROOT / "fixtures" / "catalog.json").read_text())
         from checkout import CheckoutEngine
         eng = CheckoutEngine(catalog, now=1700000000)
         sku = next(s for s in sorted(catalog) if catalog[s]["stock"] >= 1)

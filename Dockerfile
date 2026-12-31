@@ -1,11 +1,10 @@
-# Pinned offline image, no package installs. The solve container carries
-# only the candidate workspace (starting service code, seed fixtures and
-# SQL migrations) and the task instruction; tests, solution patches,
-# checkpoints and verification artifacts stay outside the image, and
-# .dockerignore keeps them out of the build context as well.
 FROM python:3.12.7-slim-bookworm
 WORKDIR /app
-ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/app/workspace
+COPY requirements.lock ./requirements.lock
+RUN pip install --no-cache-dir -r requirements.lock
 COPY workspace/ ./workspace/
+COPY db/init/ ./db/init/
+COPY fixtures/ ./fixtures/
 COPY instruction.md ./instruction.md
-CMD ["python3", "workspace/run_demo.py"]
+CMD ["python3", "-B", "workspace/run_server.py"]

@@ -6,9 +6,6 @@ the multi-currency reporting view: amounts stay in the order currency for
 charging, and a reporting conversion is derived only for display, never
 fed back into totals.
 
-Known coupling risk in the starting tree: the legacy quote path in the
-engine truncates tax instead of using this module, so quoted tax and the
-tax recorded on placed orders can disagree by a cent per line.
 """
 
 from checkout.money_allocation import convert_cents, round_half_up

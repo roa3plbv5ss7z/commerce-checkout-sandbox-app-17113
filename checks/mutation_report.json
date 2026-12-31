@@ -1,203 +1,231 @@
 {
-  "mutants_total": 28,
-  "mutants_killed": 28,
+  "mutants_total": 32,
+  "mutants_killed": 32,
   "kill_rate": 1.0,
   "results": [
     {
       "mutant": "free_shipping_floor_up",
       "killed": true,
       "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
     },
     {
       "mutant": "mid_shipping_floor_up",
       "killed": true,
       "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
     },
     {
       "mutant": "mid_shipping_fee_up",
       "killed": true,
       "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=4"
+      "tests_run": 48,
+      "failure_summary": "failures=4, skipped=2"
     },
     {
       "mutant": "low_shipping_fee_down",
       "killed": true,
       "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=13, errors=4"
-    },
-    {
-      "mutant": "tax_truncated",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=2"
-    },
-    {
-      "mutant": "tax_on_gross",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=7"
-    },
-    {
-      "mutant": "category_discount_truncated",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "threshold_on_gross",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "threshold_strictly_greater",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "coupon_uncapped",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "allocation_leftover_first_line",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "available_ignores_reserved",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "reservation_expiry_strict",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "reserve_ignores_availability",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "order_ignores_stock",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=3"
-    },
-    {
-      "mutant": "stock_not_decremented",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=3"
-    },
-    {
-      "mutant": "shipping_not_in_refundable",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=7"
-    },
-    {
-      "mutant": "overship_allowed",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "refund_qty_uncapped",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "refund_parcel_unbounded",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "refund_per_unit_floor",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=3"
-    },
-    {
-      "mutant": "protection_counts_refunded",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "protection_baseline_not_moved",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "protection_uncapped",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "callback_replay_not_duplicate",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "callback_amount_unchecked",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
-    },
-    {
-      "mutant": "callback_txn_reuse_allowed",
-      "killed": true,
-      "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
+      "tests_run": 48,
+      "failure_summary": "failures=13, errors=4, skipped=2"
     },
     {
       "mutant": "empty_cart_shipping_charged",
       "killed": true,
       "exit_code": 1,
-      "tests_run": 45,
-      "failure_summary": "failures=1"
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "tax_truncated",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=2, skipped=2"
+    },
+    {
+      "mutant": "tax_on_gross",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=7, skipped=2"
+    },
+    {
+      "mutant": "category_discount_truncated",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "threshold_on_gross",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "threshold_strictly_greater",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "coupon_uncapped",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "errors=1, skipped=2"
+    },
+    {
+      "mutant": "allocation_leftover_first_line",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "available_ignores_reserved",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "reservation_expiry_strict",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "reserve_ignores_availability",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "order_ignores_stock",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "stock_not_decremented",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=3, skipped=2"
+    },
+    {
+      "mutant": "shipping_not_in_refundable",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=7, skipped=2"
+    },
+    {
+      "mutant": "overship_allowed",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "refund_amount_off_by_one",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=4, skipped=2"
+    },
+    {
+      "mutant": "refund_parcel_unbounded",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "refund_per_unit_floor",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=3, skipped=2"
+    },
+    {
+      "mutant": "protection_counts_refunded",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "protection_baseline_not_moved",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "protection_uncapped",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "refund_uncapped",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=2, skipped=2"
+    },
+    {
+      "mutant": "callback_replay_not_duplicate",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "callback_replay_credits",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "callback_amount_unchecked",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "callback_txn_reuse_allowed",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=1, skipped=2"
+    },
+    {
+      "mutant": "total_excludes_shipping",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=17, errors=4, skipped=2"
+    },
+    {
+      "mutant": "shipping_on_gross",
+      "killed": true,
+      "exit_code": 1,
+      "tests_run": 48,
+      "failure_summary": "failures=2, skipped=2"
     }
   ]
 }

@@ -1,6 +1,6 @@
-oracle: exit=0 tests=45 result=PASS expected=PASS 
-.............................................
+oracle: exit=0 tests=48 result=PASS expected=PASS 
+..........ss....................................
 ----------------------------------------------------------------------
-Ran 45 tests
+Ran 48 tests
 
-OK
+OK (skipped=2)

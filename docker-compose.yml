@@ -1,45 +1,18 @@
-# Offline multi-component environment. The app image is built from the
-# pinned base with no package installs. Postgres holds the durable schema
-# from workspace/db/migrations, applied by the init script on first boot.
-# Redis is a catalog read cache only, never a source of truth for stock or
-# money. No service publishes a host port and the backend network is
-# internal, so the stack runs with no external network access. Teardown
-# with docker compose down -v --rmi local removes containers, the volume
-# and the locally built image.
 services:
-  app:
-    build: .
-    image: commerce-checkout:1.0.0
-    command: ["python3", "workspace/run_demo.py"]
-    environment:
-      DATABASE_HOST: db
-      DATABASE_PORT: "5432"
-      DATABASE_NAME: checkout
-      DATABASE_USER: checkout
-      CACHE_HOST: cache
-      CACHE_PORT: "6379"
-    depends_on:
-      db:
-        condition: service_healthy
-      cache:
-        condition: service_healthy
-    networks:
-      - backend
   db:
-    image: postgres:16-alpine
+    image: postgres:16.4-alpine
     environment:
       POSTGRES_DB: checkout
       POSTGRES_USER: checkout
       POSTGRES_HOST_AUTH_METHOD: trust
     volumes:
       - db-data:/var/lib/postgresql/data
-      - ./workspace/db/init:/docker-entrypoint-initdb.d:ro
-      - ./workspace/db/migrations:/docker-entrypoint-initdb.d/migrations:ro
+      - ./db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U checkout -d checkout"]
       interval: 2s
       timeout: 2s
-      retries: 15
+      retries: 20
     networks:
       - backend
   cache:
@@ -49,11 +22,88 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 2s
       timeout: 2s
-      retries: 15
+      retries: 20
+    networks:
+      - backend
+  api:
+    build: .
+    image: commerce-checkout:3.0.0
+    command: ["python3", "-B", "workspace/run_server.py"]
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: checkout
+      PGUSER: checkout
+      REDIS_HOST: cache
+      REDIS_PORT: "6379"
+      API_HOST: "0.0.0.0"
+      API_PORT: "8080"
+    volumes:
+      - ./workspace:/app/workspace:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-B", "-c", "import json,urllib.request; data=json.load(urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)); assert data['status'] == 'ok' and data['postgres']['select_1'] == 1 and data['redis']['ok']"]
+      interval: 2s
+      timeout: 4s
+      retries: 20
+    networks:
+      - backend
+  solve:
+    build: .
+    image: commerce-checkout:3.0.0
+    profiles: ["solve"]
+    command: ["python3", "-B", "workspace/run_demo.py"]
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: checkout
+      PGUSER: checkout
+      REDIS_HOST: cache
+      REDIS_PORT: "6379"
+    volumes:
+      - ./workspace:/app/workspace
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+    networks:
+      - backend
+  verify:
+    build: .
+    image: commerce-checkout:3.0.0
+    profiles: ["verify"]
+    command: ["python3", "-B", "-m", "unittest", "discover", "-s", "tests", "-v"]
+    environment:
+      PGHOST: db
+      PGPORT: "5432"
+      PGDATABASE: checkout
+      PGUSER: checkout
+      REDIS_HOST: cache
+      REDIS_PORT: "6379"
+      API_BASE_URL: http://api:8080
+      REQUIRE_LIVE_INFRA: "1"
+    volumes:
+      - ./workspace:/app/workspace:ro
+      - ./tests:/app/tests:ro
+      - ./db:/app/db:ro
+      - ./fixtures:/app/fixtures:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+      api:
+        condition: service_healthy
     networks:
       - backend
 networks:
   backend:
+    driver: bridge
     internal: true
 volumes:
   db-data:

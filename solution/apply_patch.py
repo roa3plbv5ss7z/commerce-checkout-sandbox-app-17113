@@ -1,4 +1,4 @@
-"""Apply a unified diff with the Python standard library only.
+"""Apply a unified diff in pure Python.
 
 The slim solve image carries no external patch tooling, so solution
 application must not depend on one. This applier handles the delivered

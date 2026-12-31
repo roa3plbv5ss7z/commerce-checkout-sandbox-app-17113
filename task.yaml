@@ -1,12 +1,14 @@
 id: commerce-checkout-sandbox-app-17113
 title: "Commerce checkout sustained maintenance across four requirement rounds"
+version: "3.0.0"
 category: B4
 difficulty: expert
 stack:
-  app: "Python 3.12.7 standard library only"
+  app: "Python 3.12.7 with pg8000 1.31.2 and redis 5.2.1 from requirements.lock"
   runtime: "python:3.12.7-slim-bookworm"
-  database: "postgres:16-alpine with SQL migrations in workspace/db"
-  cache: "redis:7.2-alpine catalog read cache only"
+  database: "postgres:16.4-alpine with single schema file db/init/001_schema.sql"
+  cache: "redis:7.2-alpine read cache with TTL snapshots"
+  http: "ThreadingHTTPServer on port 8080 with measured health route"
 seed: 17113
 fixtures: {products: 120, promos: 36, order_events: 800}
 time_limit_hours: 60
@@ -15,9 +17,9 @@ solution: solution/solve.sh
 verifier: checks/verify.sh
 milestones: milestones/DAG.json
 acceptance:
-  - AC1 Harbor task package with instruction, reproducible offline environment, reference solution and grading tests
-  - AC2 reference passes grading, empty submission fails
-  - AC3 mutation testing report with at least 24 mutants
-  - AC4 milestone breakdown, dependency graph and per-milestone checkpoints
-  - AC5 isolated model trial and anti-cheat audit records
+  - AC1 Harbor task package with instruction, reproducible compose environment, reference solution and grading tests
+  - AC2 reference and alternate pass offline and live compose grading, empty submission fails both
+  - AC3 mutation testing report with at least 30 mutants and kill rate at least 0.95
+  - AC4 milestone breakdown, dependency graph and per-milestone checkpoints with verify scripts
+  - AC5 live PostgreSQL, Redis and HTTP integration evidence plus anti-cheat audit records
   - AC6 provenance and licensing statement with AI training grant

@@ -2,10 +2,10 @@
 
 The ledger is the money record. A capture credits the paid amount once, a
 payment callback only confirms that capture, and refunds plus price
-protection draw against the same paid cap. This module owns the in-memory
-repository used offline and the parameterized SQL statements the Postgres
-adapter runs in the compose environment, so both paths record identical
-rows. No driver is imported here; the adapter binds parameters itself.
+protection draw against the same paid cap. This module owns the
+in-memory repository and the parameterized SQL statement shapes that
+db_adapter executes through pg8000 in the compose environment, so both
+paths record identical rows.
 """
 
 import copy

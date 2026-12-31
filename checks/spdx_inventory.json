@@ -1,43 +1,128 @@
 {
+  "version": "3.0.0",
   "components": [
     {
       "name": "python base image",
       "version": "3.12.7-slim-bookworm",
-      "spdx": "PSF-2.0"
+      "spdx": "PSF-2.0",
+      "role": "container runtime"
     },
     {
       "name": "python standard library",
       "version": "3.12.7",
-      "spdx": "PSF-2.0"
+      "spdx": "PSF-2.0",
+      "role": "application and test code"
     },
     {
       "name": "commerce-checkout-sandbox-app",
-      "version": "1.0.0",
-      "spdx": "MIT"
+      "version": "3.0.0",
+      "spdx": "MIT",
+      "role": "task package"
+    },
+    {
+      "name": "pg8000",
+      "version": "1.31.2",
+      "spdx": "BSD-3-Clause",
+      "role": "direct PostgreSQL driver"
+    },
+    {
+      "name": "redis",
+      "version": "5.2.1",
+      "spdx": "MIT",
+      "role": "direct Redis client"
+    },
+    {
+      "name": "scramp",
+      "version": "1.5.0",
+      "spdx": "MIT-0",
+      "role": "transitive dependency of pg8000"
+    },
+    {
+      "name": "asn1crypto",
+      "version": "1.5.1",
+      "spdx": "MIT",
+      "role": "transitive dependency of scramp"
+    },
+    {
+      "name": "python-dateutil",
+      "version": "4.0.0",
+      "spdx": "BSD-3-Clause",
+      "role": "transitive dependency of pg8000"
+    },
+    {
+      "name": "tzdata",
+      "version": "2026.6",
+      "spdx": "Apache-2.0",
+      "role": "transitive dependency of python-dateutil"
     },
     {
       "name": "postgres compose service",
-      "version": "16-alpine",
-      "spdx": "PostgreSQL"
+      "version": "16.4-alpine",
+      "spdx": "PostgreSQL",
+      "role": "compose database service"
     },
     {
       "name": "redis compose service",
       "version": "7.2-alpine",
-      "spdx": "BSD-3-Clause"
+      "spdx": "BSD-3-Clause",
+      "role": "compose cache service"
     }
   ],
-  "third_party_packages": [],
+  "third_party_packages": [
+    {
+      "name": "pg8000",
+      "version": "1.31.2",
+      "spdx": "BSD-3-Clause",
+      "role": "direct PostgreSQL driver"
+    },
+    {
+      "name": "redis",
+      "version": "5.2.1",
+      "spdx": "MIT",
+      "role": "direct Redis client"
+    },
+    {
+      "name": "scramp",
+      "version": "1.5.0",
+      "spdx": "MIT-0",
+      "role": "transitive dependency of pg8000"
+    },
+    {
+      "name": "asn1crypto",
+      "version": "1.5.1",
+      "spdx": "MIT",
+      "role": "transitive dependency of scramp"
+    },
+    {
+      "name": "python-dateutil",
+      "version": "4.0.0",
+      "spdx": "BSD-3-Clause",
+      "role": "transitive dependency of pg8000"
+    },
+    {
+      "name": "tzdata",
+      "version": "2026.6",
+      "spdx": "Apache-2.0",
+      "role": "transitive dependency of python-dateutil"
+    }
+  ],
   "copyleft_dependencies": [],
   "workspace_imports": [
     "checkout",
+    "contextlib",
     "copy",
     "dataclasses",
-    "engine",
     "fractions",
+    "hashlib",
+    "http",
     "json",
+    "os",
     "pathlib",
-    "random",
-    "sys"
+    "pg8000",
+    "redis",
+    "sys",
+    "time",
+    "urllib"
   ],
   "problems": []
 }

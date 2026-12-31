@@ -6,17 +6,15 @@ every earlier rule keeps applying. A rewrite that drops an earlier invariant
 fails the later checkpoints, which is the point of the exercise: the hard
 part is judging where a change lands and what it can silently break.
 
-Work in `workspace/`. The starting tree is a small service, not a single
-file: `workspace/checkout/` holds catalog models, cart service, money
-allocation, promotion pricing, tax calculation, shipping policy, inventory
-reservations, checkout orchestration, payment idempotency, the refund
-engine, the ledger repository, the event log, the database adapter and a
-transport-neutral HTTP API, and `workspace/db/migrations/` holds the SQL
-schema the compose Postgres service applies on first boot. The engine is
-the legacy entry point that has not caught up with those modules, and a
-few modules carry seeded coupling defects that their docstrings name. The
-public surface is `checkout.engine.CheckoutEngine`, constructed with a
-catalog dict and a virtual clock start:
+Work in `workspace/`. The starting tree is a small service, not a
+single file: `workspace/checkout/` holds catalog models, cart service,
+money allocation, promotion pricing, tax calculation, shipping policy,
+inventory reservations, checkout orchestration, payment idempotency,
+the refund engine, the ledger repository, the event log, the
+PostgreSQL adapter, the Redis cache adapter, the HTTP router, the TCP
+HTTP server and the shared infrastructure wiring. The public surface
+is `checkout.engine.CheckoutEngine`, constructed with a catalog dict
+and a virtual clock start:
 
 ```python
 CheckoutEngine(catalog, now=1700000000)
@@ -24,14 +22,51 @@ CheckoutEngine(catalog, now=1700000000)
 #                 "tax_bps": int, "stock": int}
 ```
 
-All money is integer cents. No floats for money, no network calls from
-the workspace code, no third party packages; the Python standard library
-is the whole toolbox. The compose stack adds Postgres for the durable
-schema and Redis as a catalog read cache only; neither is needed to run
-the offline tests, and stock and money truth never lives in the cache. The seed
-in `workspace/seed/` (120 products, 36 promotion rules, 800 synthetic order
-events, fixed seed 17113) is synthetic and rebuildable with
-`python3 workspace/seed/generate_seed.py`.
+All money is integer cents. The only third party packages are the
+pinned drivers in `requirements.lock`: `pg8000==1.31.2` for
+PostgreSQL and `redis==5.2.1` for Redis, installed by the Dockerfile
+with `pip install --no-cache-dir -r requirements.lock`. Install the
+same lock file for local runs.
+
+The compose stack is the live environment. One internal bridge
+network carries five services. The `db` service runs
+`postgres:16.4-alpine` and applies the single schema file
+`db/init/001_schema.sql` on first boot. The `cache` service runs
+`redis:7.2-alpine`. The `api` service runs the real
+ThreadingHTTPServer from `workspace/run_server.py` on port 8080; its
+`/health` route measures PostgreSQL with `SELECT 1` through pg8000
+and Redis with `PING` through redis-py, and its business routes call
+the same CheckoutEngine the tests construct. The `solve` service
+mounts only the starting `workspace/` source. The `verify` service
+depends on healthy db, cache and api services, receives `PGHOST=db`,
+`REDIS_HOST=cache`, `API_BASE_URL=http://api:8080` and
+`REQUIRE_LIVE_INFRA=1`, and runs the full suite including live
+integration checks that read PostgreSQL rows, Redis keys with TTLs
+and HTTP responses directly.
+
+Persistence is part of the contract. When `PGHOST` is present,
+placing, shipping, refunding, protecting and confirming an order
+writes the order, its frozen lines, parcels, ledger entries, events
+and callback row to PostgreSQL in one transaction, and reservations
+land in their tables too. When `REDIS_HOST` is present, the catalog
+snapshot and each changed order snapshot are cached with a TTL and
+indexed in Redis sets. Connections close in `finally` blocks, an
+unchanged order snapshot is not rewritten, and stock and money truth
+never lives in the cache. Keep the shared infrastructure wiring
+intact while you change business behaviour: dropping it fails the
+live checks even when offline behaviour is correct.
+
+The fixtures in `fixtures/` (120 products, 36 promotion rules, 800
+synthetic order events, fixed seed 17113) are synthetic and
+rebuildable with `python3 fixtures/generate_seed.py`. One command
+builds and verifies the live stack, and teardown removes containers,
+the volume and the locally built image:
+
+```bash
+docker compose build
+docker compose run --rm verify
+docker compose down -v --rmi local
+```
 
 ## Round 1: cart pricing with tax and shipping
 
@@ -148,5 +183,10 @@ model). M3 splits parcels and refunds against the promo snapshot (round 3
 tests, depends on M2 snapshot). M4 pays price protection and absorbs
 callback replays under the shared cap (round 4 tests, depends on M3 refund
 ledger). Cross-round invariants and anti-cheat checks run at every
-checkpoint: money identity, stock never negative, refunds plus protection
-never above paid, no hardcoded test identifiers, no network imports.
+checkpoint: money identity, stock never negative, refunds plus
+protection never above paid, no hardcoded test identifiers, and
+imports limited to the standard library plus the declared pg8000
+and redis drivers. The live integration checks run in the compose
+verify service and cover the health route, an HTTP order round trip,
+PostgreSQL table structure and row counts, Redis keys and TTLs, and
+callback replay over TCP.

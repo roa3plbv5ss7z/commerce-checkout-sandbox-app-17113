@@ -7,11 +7,6 @@ Refunding is cumulative-rounded: after k of n units the refunded total
 for the line is the refundable amount times k over n, rounded half up,
 so refunding every unit returns the refundable amount to the cent.
 
-Starting tree defect, kept visible for the maintenance rounds: the
-per-unit path below floors the unit value before multiplying, so a line
-refunded unit by unit leaks cents against the snapshot. The cumulative
-helper in money_allocation already implements the specified rule; this
-module does not call it yet.
 """
 
 from checkout.money_allocation import allocate, cumulative_share
