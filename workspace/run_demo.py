@@ -26,16 +26,16 @@ def main():
     catalog = json.loads(catalog_path().read_text(encoding="utf-8"))
     in_stock = [sku for sku in sorted(catalog) if catalog[sku]["stock"] >= 2][:2]
     engine = CheckoutEngine(catalog, now=1700000000)
-    probe = engine.runtime_probe()
+    report = engine.report()
     for sku in in_stock:
-        engine.add_to_cart("demo-cart", sku, 2)
-    quote = engine.quote("demo-cart")
+        engine.add_to_cart("smoke-cart", sku, 2)
+    quote = engine.quote("smoke-cart")
     print("products=%d demo_lines=%d subtotal_cents=%d tax_cents=%d "
-          "shipping_cents=%d total_cents=%d probe_skus=%d health=%s"
+          "shipping_cents=%d total_cents=%d report_skus=%d health=%s"
           % (len(catalog), len(quote["lines"]), quote["subtotal_cents"],
              quote["tax_cents"], quote["shipping_cents"],
-             quote["total_cents"], probe["catalog_skus"],
-             probe["health"]["status"]))
+             quote["total_cents"], report["catalog"]["sku_count"],
+             engine.health_status()["status"]))
 
 
 if __name__ == "__main__":

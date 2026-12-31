@@ -1,7 +1,7 @@
 """Operational reporting views over checkout state.
 
-Reports are read-only projections used by the demo probe and by
-operators inspecting a running service. They never mutate catalog,
+Reports are read-only projections served through the HTTP report
+route for operators inspecting a running service. They never mutate catalog,
 cart, order, ledger or event state, and every amount stays in
 integer cents so a report can be reconciled against the ledger.
 """

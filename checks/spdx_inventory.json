@@ -63,7 +63,7 @@
     },
     {
       "name": "redis compose service",
-      "version": "7.2-alpine",
+      "version": "7.2.4-alpine",
       "spdx": "BSD-3-Clause",
       "role": "compose cache service"
     }

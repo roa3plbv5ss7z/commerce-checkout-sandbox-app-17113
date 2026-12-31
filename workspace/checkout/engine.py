@@ -1,34 +1,20 @@
-"""Public checkout engine surface.
-
-CheckoutEngine is constructed with a catalog dict and a virtual clock
-start. Catalog, carts, promotions, pricing, tax, shipping,
-reservations, orders, refunds, payment callbacks, the ledger, the
-event log, PostgreSQL persistence, the Redis read cache and the HTTP
-transport are separate modules wired together here. Behaviour beyond
-cart storage and gross quoting is maintenance work described in the
-task brief. All money is integer cents.
-"""
+"""Public checkout engine surface."""
 
 import copy
 
-from checkout.cache_adapter import RedisCache
 from checkout.cart_service import CartService
 from checkout.catalog_models import Catalog
 from checkout.checkout_orchestrator import CheckoutOrchestrator
-from checkout.db_adapter import PostgresStore
 from checkout.event_log import EventLog
-from checkout.http_api import CheckoutApi
-from checkout.http_server import build_handler, make_server
 from checkout.infra_wiring import InfraMixin
 from checkout.inventory_reservation import ReservationBook
 from checkout.ledger_repo import LedgerRepo
-from checkout.money_allocation import MoneyLedgerView, allocate, divide_truncating
 from checkout.payment_idempotency import CallbackRegistry
-from checkout.pricing_promotions import PricingEngine, PromotionRegistry
+from checkout.pricing_promotions import PromotionRegistry
 from checkout.refund_engine import RefundEngine
-from checkout.reporting import build_runtime_report, order_report, reservation_report
+from checkout.reporting import (
+    catalog_report, event_report, ledger_report, reservation_report)
 from checkout.shipping_policy import ParcelPlanner, ShippingPolicy
-from checkout.tax_calculator import TaxCalculator
 
 
 class CheckoutEngine(InfraMixin):
@@ -38,8 +24,6 @@ class CheckoutEngine(InfraMixin):
         self.stock = self.catalog_model.stock_view()
         self.cart_service = CartService(self.catalog_model)
         self.registry = PromotionRegistry()
-        self.pricing = PricingEngine(self.registry)
-        self.tax_calculator = TaxCalculator()
         self.shipping_policy = ShippingPolicy()
         self.reservation_book = ReservationBook(self.stock)
         self.ledger_repo = LedgerRepo()
@@ -60,50 +44,13 @@ class CheckoutEngine(InfraMixin):
         self.now = int(now)
         self._init_infra()
 
-    def runtime_probe(self):
-        """Exercise every wired module once and report the summary."""
-        lines = []
-        for sku in self.catalog_model.skus()[:1]:
-            product = self.catalog_model.get(sku)
-            lines.append({
-                "sku": sku, "qty": 1, "category": product.category,
-                "tax_bps": product.tax_bps,
-                "unit_price_cents": product.price_cents,
-                "gross_cents": product.price_cents,
-                "category_discount_cents": 0, "shared_discount_cents": 0,
-                "discount_cents": 0, "net_cents": product.price_cents,
-                "tax_cents": 0,
-            })
-        priced = self.pricing.explain(copy.deepcopy(lines))
-        tax_total = self.tax_calculator.apply_to_lines(lines)
+    def report(self):
         return {
-            "catalog_skus": len(self.catalog_model),
-            "cart_snapshot": self.cart_service.snapshot("probe"),
-            "pricing_total_cents": priced["summary"]["net_subtotal_cents"],
-            "tax_cents": tax_total,
-            "tax_by_category": self.tax_calculator.tax_by_category(lines),
-            "shipping_tier": self.shipping_policy.tier_name(
-                priced["summary"]["net_subtotal_cents"], len(lines)),
-            "allocation": allocate(100, [1, 1, 1]),
-            "rounded": divide_truncating(105, 10),
-            "money_view": MoneyLedgerView(self.ledger).total_by_kind(),
-            "reservation_audit": self.reservation_book.audit(),
-            "ledger_audit": self.ledger_repo.audit(),
-            "event_sequence_ok": self.event_log.verify_sequence(),
-            "orchestrator_revenue": self.orchestrator.revenue_summary(),
-            "refund_shipping": self.refund_engine.allocate_shipping(0, lines),
-            "callback_count": self.callback_registry.count(),
-            "parcel_count": len(self.parcel_planner.parcels),
-            "postgres_configured": PostgresStore.from_env().configured,
-            "redis_configured": RedisCache.from_env().configured,
-            "http_routes": len(CheckoutApi(self).routes),
-            "http_handler": build_handler(self.api).__name__,
-            "http_server_factory": make_server.__name__,
-            "report": build_runtime_report(
-                self.catalog, lines, self.ledger, self.get_events()),
-            "reservation_report": reservation_report(self.reservations),
-            "order_reporter": order_report.__name__,
-            "health": self.health_status(),
+            "catalog": catalog_report(self.catalog),
+            "ledger": ledger_report(self.ledger),
+            "events": event_report(self.get_events()),
+            "reservations": reservation_report(self.reservations),
+            "revenue": self.orchestrator.revenue_summary(),
         }
 
     def add_to_cart(self, cart_id, sku, qty):
@@ -126,10 +73,10 @@ class CheckoutEngine(InfraMixin):
         return self.reservation_book.available(sku)
 
     def reserve(self, cart_id, ttl_seconds):
-        raise NotImplementedError("round 2: stock reservations")
+        raise NotImplementedError("not implemented")
 
     def release_reservation(self, reservation_id):
-        raise NotImplementedError("round 2: stock reservations")
+        raise NotImplementedError("not implemented")
 
     def advance_time(self, seconds):
         self.now += int(seconds)
@@ -137,16 +84,16 @@ class CheckoutEngine(InfraMixin):
 
     def place_order(self, cart_id, promo_codes=(), coupon_cents=0,
                     reservation_id=None):
-        raise NotImplementedError("round 2: order placement with snapshot")
+        raise NotImplementedError("not implemented")
 
     def get_order(self, order_id):
         return copy.deepcopy(self.orders[order_id])
 
     def ship(self, order_id, items):
-        raise NotImplementedError("round 3: split shipment")
+        raise NotImplementedError("not implemented")
 
     def refund(self, order_id, sku, qty, parcel_id=None):
-        raise NotImplementedError("round 3: partial refunds")
+        raise NotImplementedError("not implemented")
 
     def update_price(self, sku, price_cents):
         self.catalog_model.update_price(sku, price_cents, at=self.now)
@@ -155,10 +102,10 @@ class CheckoutEngine(InfraMixin):
             self.cache_store.update_catalog_entry(sku, self.catalog[sku])
 
     def claim_price_protection(self, order_id):
-        raise NotImplementedError("round 4: price protection")
+        raise NotImplementedError("not implemented")
 
     def record_payment_callback(self, order_id, txn_id, amount_cents):
-        raise NotImplementedError("round 4: payment callbacks")
+        raise NotImplementedError("not implemented")
 
     def get_events(self):
         events = []

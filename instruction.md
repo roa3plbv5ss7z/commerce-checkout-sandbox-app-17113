@@ -7,12 +7,8 @@ fails the later checkpoints, which is the point of the exercise: the hard
 part is judging where a change lands and what it can silently break.
 
 Work in `workspace/`. The starting tree is a small service, not a
-single file: `workspace/checkout/` holds catalog models, cart service,
-money allocation, promotion pricing, tax calculation, shipping policy,
-inventory reservations, checkout orchestration, payment idempotency,
-the refund engine, the ledger repository, the event log, the
-PostgreSQL adapter, the Redis cache adapter, the HTTP router, the TCP
-HTTP server and the shared infrastructure wiring. The public surface
+single file: `workspace/checkout/` holds exactly these modules:
+`cache_adapter.py`, `cart_service.py`, `catalog_models.py`, `checkout_orchestrator.py`, `db_adapter.py`, `engine.py`, `event_log.py`, `http_api.py`, `http_server.py`, `infra_wiring.py`, `inventory_reservation.py`, `ledger_repo.py`, `money_allocation.py`, `payment_idempotency.py`, `pricing_promotions.py`, `refund_engine.py`, `reporting.py`, `shipping_policy.py`, `tax_calculator.py`. The public surface
 is `checkout.engine.CheckoutEngine`, constructed with a catalog dict
 and a virtual clock start:
 

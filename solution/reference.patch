@@ -1,9 +1,9 @@
 diff --git a/workspace/checkout/checkout_orchestrator.py b/workspace/checkout/checkout_orchestrator.py
-index 0e3657e..d27e755 100644
+index f0c8985..d27e755 100644
 --- a/workspace/checkout/checkout_orchestrator.py
 +++ b/workspace/checkout/checkout_orchestrator.py
-@@ -1,13 +1,20 @@
--"""Quote assembly and order record storage.
+@@ -1,7 +1,20 @@
+-"""Quote assembly and order record storage."""
 +"""Checkout orchestration: quote assembly and order snapshot freezing.
 +
 +The orchestrator is where the rounds couple. A quote flows through cart
@@ -12,12 +12,8 @@ index 0e3657e..d27e755 100644
 +snapshot that refunds and price protection later read instead of the live
 +catalog. Stock is decremented once, and a reservation consumed by its own
 +order is not released back by the clock.
- 
--The orchestrator prices a cart from its gross lines and keeps the
--order records the engine creates. Discount, tax and shipping
--behaviour beyond the gross subtotal is maintenance work described
--in the task brief.
- """
++
++"""
  
  import copy
  
@@ -28,7 +24,7 @@ index 0e3657e..d27e755 100644
  
  class CheckoutOrchestrator:
      def __init__(self, catalog, carts, registry, reservations, ledger,
-@@ -18,29 +25,29 @@ class CheckoutOrchestrator:
+@@ -12,37 +25,67 @@ class CheckoutOrchestrator:
          self.reservations = reservations
          self.ledger = ledger
          self.events = events
@@ -66,14 +62,43 @@ index 0e3657e..d27e755 100644
 +        return result
  
      def check_stock(self, quantities, held=None):
+-        raise NotImplementedError("not implemented")
 +        held = held or {}
-         for sku, qty in quantities.items():
--            if qty > self.reservations.available(sku):
++        for sku, qty in quantities.items():
 +            if qty > self.reservations.available(sku) + held.get(sku, 0):
-                 raise ValueError("insufficient stock for %s" % sku)
-         return True
++                raise ValueError("insufficient stock for %s" % sku)
++        return True
  
-@@ -76,6 +83,9 @@ class CheckoutOrchestrator:
+     def freeze_snapshot(self, quote, promo_codes, coupon_cents, at):
+-        raise NotImplementedError("not implemented")
++        self._order_sequence += 1
++        order_id = "order-%d" % self._order_sequence
++        order = {
++            "order_id": order_id,
++            "cart_id": quote["cart_id"],
++            "lines": copy.deepcopy(quote["lines"]),
++            "subtotal_cents": quote["subtotal_cents"],
++            "discount_cents": quote["discount_cents"],
++            "net_subtotal_cents": quote["net_subtotal_cents"],
++            "tax_cents": quote["tax_cents"],
++            "shipping_cents": quote["shipping_cents"],
++            "total_cents": quote["total_cents"],
++            "paid_cents": quote["total_cents"],
++            "refunded_cents": 0,
++            "protection_cents": 0,
++            "promo_codes": list(promo_codes),
++            "coupon_cents": int(coupon_cents),
++            "status": "placed",
++            "shipped": {},
++            "parcels": {},
++            "callback_confirmed": False,
++            "placed_at": int(at),
++        }
++        self.orders[order_id] = order
++        return order
+ 
+     def get_order(self, order_id):
+         if order_id not in self.orders:
              raise KeyError("unknown order: %s" % order_id)
          return copy.deepcopy(self.orders[order_id])
  
@@ -84,19 +109,11 @@ index 0e3657e..d27e755 100644
          placed = [order for order in self.orders.values()]
          return {
 diff --git a/workspace/checkout/engine.py b/workspace/checkout/engine.py
-index b5fae8f..fd53d24 100644
+index b3d85d0..c91a06b 100644
 --- a/workspace/checkout/engine.py
 +++ b/workspace/checkout/engine.py
-@@ -1,12 +1,12 @@
--"""Public checkout engine surface.
--
--CheckoutEngine is constructed with a catalog dict and a virtual clock
--start. Catalog, carts, promotions, pricing, tax, shipping,
--reservations, orders, refunds, payment callbacks, the ledger, the
--event log, PostgreSQL persistence, the Redis read cache and the HTTP
--transport are separate modules wired together here. Behaviour beyond
--cart storage and gross quoting is maintenance work described in the
--task brief. All money is integer cents.
+@@ -1,31 +1,52 @@
+-"""Public checkout engine surface."""
 +"""Commerce checkout engine wired through the service modules.
 +
 +Quotes flow cart lines through promotion stacking, per-line tax and
@@ -106,19 +123,30 @@ index b5fae8f..fd53d24 100644
 +capture exactly once. Persistence and transport come from InfraMixin:
 +PostgreSQL through pg8000, Redis snapshots through redis-py, and the
 +ThreadingHTTPServer factory serving this same engine.
- """
++"""
  
  import copy
-@@ -22,7 +22,7 @@ from checkout.http_server import build_handler, make_server
+ 
++from checkout.cache_adapter import RedisCache
+ from checkout.cart_service import CartService
+ from checkout.catalog_models import Catalog
+ from checkout.checkout_orchestrator import CheckoutOrchestrator
++from checkout.db_adapter import PostgresStore
+ from checkout.event_log import EventLog
++from checkout.http_api import CheckoutApi
++from checkout.http_server import build_handler, make_server
  from checkout.infra_wiring import InfraMixin
  from checkout.inventory_reservation import ReservationBook
  from checkout.ledger_repo import LedgerRepo
--from checkout.money_allocation import MoneyLedgerView, allocate, divide_truncating
 +from checkout.money_allocation import MoneyLedgerView, allocate, round_half_up
  from checkout.payment_idempotency import CallbackRegistry
- from checkout.pricing_promotions import PricingEngine, PromotionRegistry
+-from checkout.pricing_promotions import PromotionRegistry
++from checkout.pricing_promotions import PricingEngine, PromotionRegistry
  from checkout.refund_engine import RefundEngine
-@@ -32,16 +32,22 @@ from checkout.tax_calculator import TaxCalculator
+ from checkout.reporting import (
+     catalog_report, event_report, ledger_report, reservation_report)
+ from checkout.shipping_policy import ParcelPlanner, ShippingPolicy
++from checkout.tax_calculator import TaxCalculator
  
  
  class CheckoutEngine(InfraMixin):
@@ -133,8 +161,6 @@ index b5fae8f..fd53d24 100644
 -        self.stock = self.catalog_model.stock_view()
          self.cart_service = CartService(self.catalog_model)
          self.registry = PromotionRegistry()
-         self.pricing = PricingEngine(self.registry)
-         self.tax_calculator = TaxCalculator()
          self.shipping_policy = ShippingPolicy()
 -        self.reservation_book = ReservationBook(self.stock)
 +        self.reservation_book = ReservationBook(self.catalog_model.stock_view())
@@ -143,7 +169,7 @@ index b5fae8f..fd53d24 100644
          self.ledger_repo = LedgerRepo()
          self.event_log = EventLog()
          self.orchestrator = CheckoutOrchestrator(
-@@ -56,12 +62,11 @@ class CheckoutEngine(InfraMixin):
+@@ -40,7 +61,7 @@ class CheckoutEngine(InfraMixin):
          self.orders = self.orchestrator.orders
          self.ledger = []
          self.events = self.event_log.events
@@ -152,24 +178,11 @@ index b5fae8f..fd53d24 100644
          self.now = int(now)
          self._init_infra()
  
-     def runtime_probe(self):
--        """Exercise every wired module once and report the summary."""
-         lines = []
-         for sku in self.catalog_model.skus()[:1]:
-             product = self.catalog_model.get(sku)
-@@ -85,7 +90,7 @@ class CheckoutEngine(InfraMixin):
-             "shipping_tier": self.shipping_policy.tier_name(
-                 priced["summary"]["net_subtotal_cents"], len(lines)),
-             "allocation": allocate(100, [1, 1, 1]),
--            "rounded": divide_truncating(105, 10),
-+            "rounded": round_half_up(105, 10),
-             "money_view": MoneyLedgerView(self.ledger).total_by_kind(),
-             "reservation_audit": self.reservation_book.audit(),
-             "ledger_audit": self.ledger_repo.audit(),
-@@ -106,6 +111,29 @@ class CheckoutEngine(InfraMixin):
-             "health": self.health_status(),
+@@ -53,6 +74,30 @@ class CheckoutEngine(InfraMixin):
+             "revenue": self.orchestrator.revenue_summary(),
          }
  
++
 +    def _event(self, kind, order_id=None, amount_cents=0, key=None):
 +        return self.event_log.append(
 +            kind, self.now, order_id=order_id,
@@ -196,7 +209,7 @@ index b5fae8f..fd53d24 100644
      def add_to_cart(self, cart_id, sku, qty):
          return self.cart_service.add(cart_id, sku, qty)
  
-@@ -121,49 +149,168 @@ class CheckoutEngine(InfraMixin):
+@@ -68,49 +113,168 @@ class CheckoutEngine(InfraMixin):
                                 off_cents=off_cents)
  
      def available(self, sku):
@@ -206,7 +219,7 @@ index b5fae8f..fd53d24 100644
          return self.reservation_book.available(sku)
  
      def reserve(self, cart_id, ttl_seconds):
--        raise NotImplementedError("round 2: stock reservations")
+-        raise NotImplementedError("not implemented")
 +        quantities = self.cart_service.quantities(cart_id)
 +        reservation_id = self.reservation_book.reserve(
 +            cart_id, quantities, ttl_seconds, self.now)
@@ -215,7 +228,7 @@ index b5fae8f..fd53d24 100644
 +        return reservation_id
  
      def release_reservation(self, reservation_id):
--        raise NotImplementedError("round 2: stock reservations")
+-        raise NotImplementedError("not implemented")
 +        record = self.reservation_book.get(reservation_id)
 +        if record["status"] != "active":
 +            return
@@ -233,7 +246,7 @@ index b5fae8f..fd53d24 100644
  
      def place_order(self, cart_id, promo_codes=(), coupon_cents=0,
                      reservation_id=None):
--        raise NotImplementedError("round 2: order placement with snapshot")
+-        raise NotImplementedError("not implemented")
 +        quantities = self.cart_service.quantities(cart_id)
 +        if not quantities:
 +            raise ValueError("cannot place an order for an empty cart")
@@ -274,7 +287,7 @@ index b5fae8f..fd53d24 100644
          return copy.deepcopy(self.orders[order_id])
  
      def ship(self, order_id, items):
--        raise NotImplementedError("round 3: split shipment")
+-        raise NotImplementedError("not implemented")
 +        order = self.orders[order_id]
 +        ordered = {line["sku"]: line["qty"] for line in order["lines"]}
 +        parcel_id = self.parcel_planner.plan(order_id, ordered, items)
@@ -286,7 +299,7 @@ index b5fae8f..fd53d24 100644
 +        return parcel_id
  
      def refund(self, order_id, sku, qty, parcel_id=None):
--        raise NotImplementedError("round 3: partial refunds")
+-        raise NotImplementedError("not implemented")
 +        self._require_qty(qty)
 +        order = self.orders[order_id]
 +        line = None
@@ -332,7 +345,7 @@ index b5fae8f..fd53d24 100644
              self.cache_store.update_catalog_entry(sku, self.catalog[sku])
  
      def claim_price_protection(self, order_id):
--        raise NotImplementedError("round 4: price protection")
+-        raise NotImplementedError("not implemented")
 +        order = self.orders[order_id]
 +        current_prices = {sku: item["price_cents"]
 +                          for sku, item in self.catalog.items()}
@@ -351,7 +364,7 @@ index b5fae8f..fd53d24 100644
 +        return amount
  
      def record_payment_callback(self, order_id, txn_id, amount_cents):
--        raise NotImplementedError("round 4: payment callbacks")
+-        raise NotImplementedError("not implemented")
 +        order = self.orders[order_id]
 +        seen = self.callback_registry.lookup(txn_id)
 +        result = self.callback_registry.record(
@@ -376,27 +389,117 @@ index b5fae8f..fd53d24 100644
 +            entry["ts"] = entry.get("at", 0)
              events.append(entry)
          return events
+diff --git a/workspace/checkout/event_log.py b/workspace/checkout/event_log.py
+index a27a436..5d48b3c 100644
+--- a/workspace/checkout/event_log.py
++++ b/workspace/checkout/event_log.py
+@@ -1,8 +1,28 @@
+-"""Append-only event log storage."""
++"""Append-only event log with virtual timestamps.
++
++Every state change that matters for replay or audit lands here with a
++sequence number, the virtual time, a kind, the order it belongs to, an
++amount and an idempotency key where one exists. The log is append-only:
++corrections are new events, never edits, so a replay of the log rebuilds
++the same order history.
++"""
+ 
+ import copy
+ import json
+ 
++EVENT_KINDS = (
++    "reservation_created",
++    "reservation_released",
++    "reservation_expired",
++    "reservation_consumed",
++    "order_placed",
++    "parcel_shipped",
++    "refund_issued",
++    "price_protection_paid",
++    "payment_callback_confirmed",
++    "payment_callback_replayed",
++)
++
+ 
+ class EventLog:
+     def __init__(self):
+@@ -10,11 +30,37 @@ class EventLog:
+         self._sequence = 0
+ 
+     def append(self, kind, at, order_id=None, amount_cents=0, key=None):
+-        raise NotImplementedError("not implemented")
++        if kind not in EVENT_KINDS:
++            raise ValueError("unknown event kind: %s" % kind)
++        self._sequence += 1
++        event = {
++            "seq": self._sequence,
++            "at": int(at),
++            "kind": kind,
++            "order_id": order_id,
++            "amount_cents": int(amount_cents),
++            "key": key,
++        }
++        self.events.append(event)
++        return copy.deepcopy(event)
+ 
+     def all(self):
+         return copy.deepcopy(self.events)
+ 
++    def for_order(self, order_id):
++        return [copy.deepcopy(event) for event in self.events
++                if event["order_id"] == order_id]
++
++    def of_kind(self, kind):
++        return [copy.deepcopy(event) for event in self.events
++                if event["kind"] == kind]
++
++    def count_by_kind(self):
++        counts = {}
++        for event in self.events:
++            counts[event["kind"]] = counts.get(event["kind"], 0) + 1
++        return counts
++
+     def last_sequence(self):
+         return self._sequence
+ 
+@@ -22,6 +68,19 @@ class EventLog:
+         return "\n".join(json.dumps(event, sort_keys=True)
+                          for event in self.events)
+ 
++    @classmethod
++    def from_json_lines(cls, text):
++        log = cls()
++        for line in text.splitlines():
++            if not line.strip():
++                continue
++            event = json.loads(line)
++            log.append(event["kind"], event["at"],
++                       order_id=event.get("order_id"),
++                       amount_cents=event.get("amount_cents", 0),
++                       key=event.get("key"))
++        return log
++
+     def verify_sequence(self):
+         expected = 1
+         for event in self.events:
 diff --git a/workspace/checkout/inventory_reservation.py b/workspace/checkout/inventory_reservation.py
-index c88b191..63926bf 100644
+index e4d4434..63926bf 100644
 --- a/workspace/checkout/inventory_reservation.py
 +++ b/workspace/checkout/inventory_reservation.py
-@@ -1,9 +1,10 @@
--"""Stock holds recorded against a virtual clock.
+@@ -1,4 +1,11 @@
+-"""Stock hold records against a virtual clock."""
 +"""Stock reservations on a virtual clock.
 +
 +A reservation holds cart quantities against available stock until its TTL
 +expires, it is released early, or its own order consumes it. Available
 +stock is on-hand minus active holds. The clock is injected so expiry is
 +deterministic in tests and in the offline demo.
- 
--A reservation record keeps the cart quantities and its expiry
--time. Availability currently reports on-hand stock; hold-aware
--availability and expiry handling are maintenance work described
--in the task brief.
- """
++
++"""
  
  import copy
-@@ -19,13 +20,16 @@ class ReservationBook:
+ 
+@@ -13,34 +20,85 @@ class ReservationBook:
      def available(self, sku):
          if sku not in self.stock:
              raise KeyError("unknown sku: %s" % sku)
@@ -404,26 +507,60 @@ index c88b191..63926bf 100644
 +        return self.stock[sku] - self.reserved[sku]
  
      def reserve(self, cart_id, quantities, ttl_seconds, now):
-         if ttl_seconds < 0:
-             raise ValueError("ttl_seconds cannot be negative")
-         if not quantities:
-             raise ValueError("cannot reserve an empty cart")
+-        raise NotImplementedError("not implemented")
++        if ttl_seconds < 0:
++            raise ValueError("ttl_seconds cannot be negative")
++        if not quantities:
++            raise ValueError("cannot reserve an empty cart")
 +        for sku, qty in quantities.items():
 +            if qty > self.available(sku):
 +                raise ValueError("insufficient stock to reserve %s" % sku)
-         self._sequence += 1
-         reservation_id = "reservation-%d" % self._sequence
-         record = {
-@@ -61,7 +65,7 @@ class ReservationBook:
++        self._sequence += 1
++        reservation_id = "reservation-%d" % self._sequence
++        record = {
++            "reservation_id": reservation_id,
++            "cart_id": cart_id,
++            "items": dict(quantities),
++            "created_at": int(now),
++            "expires_at": int(now) + int(ttl_seconds),
++            "status": "active",
++        }
++        self.reservations[reservation_id] = record
++        for sku, qty in quantities.items():
++            self.reserved[sku] += qty
++        return reservation_id
+ 
+     def _close(self, reservation_id, status):
+-        raise NotImplementedError("not implemented")
++        record = self.reservations.get(reservation_id)
++        if record is None:
++            raise KeyError("unknown reservation: %s" % reservation_id)
++        if record["status"] != "active":
++            return record
++        record["status"] = status
++        for sku, qty in record["items"].items():
++            self.reserved[sku] -= qty
++        return record
+ 
+     def release(self, reservation_id):
+-        raise NotImplementedError("not implemented")
++        return copy.deepcopy(self._close(reservation_id, "released"))
+ 
+     def consume(self, reservation_id):
+-        raise NotImplementedError("not implemented")
++        return copy.deepcopy(self._close(reservation_id, "consumed"))
+ 
      def expire_due(self, now):
-         expired = []
-         for reservation_id, record in self.reservations.items():
--            if record["status"] == "active" and record["expires_at"] < now:
+-        raise NotImplementedError("not implemented")
++        expired = []
++        for reservation_id, record in self.reservations.items():
 +            if record["status"] == "active" and record["expires_at"] <= now:
-                 self._close(reservation_id, "expired")
-                 expired.append(reservation_id)
-         return expired
-@@ -71,7 +75,22 @@ class ReservationBook:
++                self._close(reservation_id, "expired")
++                expired.append(reservation_id)
++        return expired
+ 
+     def get(self, reservation_id):
+         if reservation_id not in self.reservations:
              raise KeyError("unknown reservation: %s" % reservation_id)
          return copy.deepcopy(self.reservations[reservation_id])
  
@@ -440,41 +577,87 @@ index c88b191..63926bf 100644
 +        return dict(record["items"])
 +
      def decrement_stock(self, quantities):
+-        raise NotImplementedError("not implemented")
 +        for sku, qty in quantities.items():
 +            if qty > self.stock[sku]:
 +                raise ValueError("stock would go negative for %s" % sku)
-         for sku, qty in quantities.items():
-             self.stock[sku] -= qty
++        for sku, qty in quantities.items():
++            self.stock[sku] -= qty
  
-@@ -80,4 +99,6 @@ class ReservationBook:
+     def audit(self):
+         problems = []
          for sku, held in self.reserved.items():
              if held < 0:
                  problems.append("negative hold for %s" % sku)
 +            if self.available(sku) < 0:
 +                problems.append("oversold %s" % sku)
          return problems
+diff --git a/workspace/checkout/ledger_repo.py b/workspace/checkout/ledger_repo.py
+index 791472d..6112f18 100644
+--- a/workspace/checkout/ledger_repo.py
++++ b/workspace/checkout/ledger_repo.py
+@@ -50,6 +50,10 @@ class LedgerRepo:
+         self.entries.append(entry)
+         return copy.deepcopy(entry)
+ 
++    def capture(self, order_id, amount_cents, at):
++        if self.captured_cents(order_id) > 0:
++            raise ValueError("order already captured: %s" % order_id)
++        return self.record("capture", order_id, amount_cents, at)
+ 
+     def entries_for(self, order_id):
+         return [copy.deepcopy(entry) for entry in self.entries
+@@ -60,7 +64,15 @@ class LedgerRepo:
+                    if entry["order_id"] == order_id
+                    and entry["kind"] == kind)
+ 
++    def captured_cents(self, order_id):
++        return self.total(order_id, "capture")
+ 
++    def returned_cents(self, order_id):
++        return (self.total(order_id, "refund")
++                + self.total(order_id, "price_protection"))
++
++    def headroom_cents(self, order_id):
++        return self.captured_cents(order_id) - self.returned_cents(order_id)
+ 
+ 
+     def to_json_lines(self):
+@@ -70,3 +82,16 @@ class LedgerRepo:
+     def sql_parameters(self, entry):
+         return (entry["order_id"], entry["kind"], entry["amount_cents"],
+                 entry.get("key"), entry["recorded_at"])
++
++    def audit(self):
++        problems = []
++        orders = sorted({entry["order_id"] for entry in self.entries})
++        for order_id in orders:
++            if self.headroom_cents(order_id) < 0:
++                problems.append("returns exceed capture for %s" % order_id)
++            captures = [entry for entry in self.entries
++                        if entry["order_id"] == order_id
++                        and entry["kind"] == "capture"]
++            if len(captures) > 1:
++                problems.append("multiple captures for %s" % order_id)
++        return problems
 diff --git a/workspace/checkout/money_allocation.py b/workspace/checkout/money_allocation.py
-index e06519d..364a6d8 100644
+index bd014ed..364a6d8 100644
 --- a/workspace/checkout/money_allocation.py
 +++ b/workspace/checkout/money_allocation.py
-@@ -1,22 +1,29 @@
--"""Integer cent helpers for the checkout service.
+@@ -1,16 +1,29 @@
+-"""Integer cent helpers for the checkout service."""
 +"""Integer cent money helpers shared by pricing, refunds and shipping.
  
--Amounts are integer cents throughout. Division helpers truncate
--toward zero and proportional splits floor each share, so callers
--that need exact reconciliation have to account for the remainder
--themselves.
 +All amounts in the service are integer cents. The two operations that keep
 +ledgers exact are half-up rounding of a rational amount and proportional
 +allocation of a shared amount across lines. Allocation uses the largest
 +remainder method so the allocated cents always sum to the shared total,
 +with ties broken by line order to stay deterministic across runs.
- """
- 
-+from fractions import Fraction
++"""
  
 -def divide_truncating(numerator, denominator):
++from fractions import Fraction
++
 +
 +def round_half_up(numerator, denominator):
      if denominator <= 0:
@@ -496,7 +679,7 @@ index e06519d..364a6d8 100644
      if not weights:
          return []
      if total_cents <= 0:
-@@ -26,7 +33,61 @@ def allocate(total_cents, weights):
+@@ -20,7 +33,61 @@ def allocate(total_cents, weights):
      if weight_sum <= 0:
          cleaned = [1] * len(weights)
          weight_sum = len(weights)
@@ -559,7 +742,7 @@ index e06519d..364a6d8 100644
  
  
  class MoneyLedgerView:
-@@ -41,3 +102,23 @@ class MoneyLedgerView:
+@@ -35,3 +102,23 @@ class MoneyLedgerView:
              kind = entry.get("kind", "unknown")
              totals[kind] = totals.get(kind, 0) + int(entry.get("amount_cents", 0))
          return totals
@@ -584,11 +767,11 @@ index e06519d..364a6d8 100644
 +                % (captured, paid_cents, order_id))
 +        return True
 diff --git a/workspace/checkout/payment_idempotency.py b/workspace/checkout/payment_idempotency.py
-index ce0896f..6381122 100644
+index b34fd2c..6381122 100644
 --- a/workspace/checkout/payment_idempotency.py
 +++ b/workspace/checkout/payment_idempotency.py
-@@ -1,8 +1,11 @@
--"""Payment provider callback records.
+@@ -1,4 +1,12 @@
+-"""Payment provider callback records."""
 +"""Payment callback idempotency.
 +
 +The provider confirms a capture with a webhook carrying a transaction id.
@@ -596,36 +779,43 @@ index ce0896f..6381122 100644
 +for the same order and amount is a no-op that reports a duplicate and
 +credits nothing, because the capture already happened at placement.
 +Reusing a transaction id for a different order or amount is an error.
- 
--Callbacks are recorded by transaction id so the service can see
--which orders the provider has confirmed. Replay handling is
--maintenance work described in the task brief.
- """
++
++"""
  
  import copy
-@@ -14,11 +17,17 @@ class CallbackRegistry:
+ 
+@@ -9,7 +17,42 @@ class CallbackRegistry:
          self.confirmations = []
  
      def record(self, order_id, txn_id, amount_cents, paid_cents, at):
+-        raise NotImplementedError("not implemented")
 +        if int(amount_cents) != int(paid_cents):
 +            raise ValueError("callback amount does not match paid amount")
-         seen = self.seen.get(txn_id)
-         if seen is not None:
++        seen = self.seen.get(txn_id)
++        if seen is not None:
 +            if (seen["order_id"] != order_id
 +                    or seen["amount_cents"] != int(amount_cents)):
 +                raise ValueError(
 +                    "transaction id reused for a different order or amount")
-             return {
-                 "duplicate": True,
--                "credited_cents": int(amount_cents),
++            return {
++                "duplicate": True,
 +                "credited_cents": 0,
-                 "confirmed_cents": int(amount_cents),
-             }
-         record = {
-@@ -35,6 +44,16 @@ class CallbackRegistry:
-             "confirmed_cents": int(amount_cents),
-         }
- 
++                "confirmed_cents": int(amount_cents),
++            }
++        record = {
++            "txn_id": txn_id,
++            "order_id": order_id,
++            "amount_cents": int(amount_cents),
++            "recorded_at": int(at),
++        }
++        self.seen[txn_id] = record
++        self.confirmations.append(record)
++        return {
++            "duplicate": False,
++            "credited_cents": 0,
++            "confirmed_cents": int(amount_cents),
++        }
++
 +    def is_confirmed(self, order_id):
 +        return any(record["order_id"] == order_id
 +                   for record in self.confirmations)
@@ -635,16 +825,15 @@ index ce0896f..6381122 100644
 +            if record["order_id"] == order_id:
 +                return copy.deepcopy(record)
 +        return None
-+
+ 
      def lookup(self, txn_id):
          record = self.seen.get(txn_id)
-         return copy.deepcopy(record) if record else None
 diff --git a/workspace/checkout/pricing_promotions.py b/workspace/checkout/pricing_promotions.py
-index 82035e3..e1cd044 100644
+index 9aa139c..e1cd044 100644
 --- a/workspace/checkout/pricing_promotions.py
 +++ b/workspace/checkout/pricing_promotions.py
-@@ -1,11 +1,14 @@
--"""Promotion registry and cart discount arithmetic.
+@@ -1,4 +1,14 @@
+-"""Promotion registry and cart discount arithmetic."""
 +"""Promotion registry and stacking order for cart pricing.
 +
 +Stacking order is fixed and observable: category percent promotions first,
@@ -652,63 +841,36 @@ index 82035e3..e1cd044 100644
 +line, then threshold fixed amounts in the order given, then the coupon.
 +Shared discounts (threshold and coupon) are allocated across lines in
 +proportion to the line net after category discounts.
- 
--Registered promotions are stored by code. Pricing walks the codes
--in the order given and discounts matching lines; the exact
--stacking contract is maintenance work described in the task brief.
- """
- 
--from checkout.money_allocation import allocate, divide_truncating
++
++"""
++
 +from checkout.money_allocation import allocate, round_half_up
  
  
  class PromotionRegistry:
-@@ -51,40 +54,60 @@ class PricingEngine:
+@@ -43,7 +53,62 @@ class PricingEngine:
+         self.registry = registry
  
      def price(self, lines, promo_codes=(), coupon_cents=0):
-         subtotal = sum(line["gross_cents"] for line in lines)
--        category_discount = 0
--        threshold_discount = 0
--        for code in promo_codes:
--            promo = self.registry.get(code)
--            if promo["kind"] == "category_percent":
--                for line in lines:
--                    if line["category"] != promo["category"]:
--                        continue
--                    cut = divide_truncating(
--                        line["gross_cents"] * promo["bps"], 10000)
--                    line["category_discount_cents"] += cut
--                    category_discount += cut
--            elif subtotal >= promo["threshold_cents"]:
--                threshold_discount += promo["off_cents"]
--        for line in lines:
--            line["net_cents"] = (line["gross_cents"]
--                                 - line["category_discount_cents"])
--        coupon_discount = max(int(coupon_cents), 0)
+-        raise NotImplementedError("not implemented")
++        subtotal = sum(line["gross_cents"] for line in lines)
 +        category_discount = self._apply_category(lines, promo_codes)
 +        after_category = subtotal - category_discount
 +        threshold_discount = self._apply_threshold(
 +            lines, promo_codes, subtotal, after_category)
 +        coupon_discount = min(max(int(coupon_cents), 0),
 +                              after_category - threshold_discount)
-         shared = threshold_discount + coupon_discount
--        weights = [line["net_cents"] for line in lines]
--        for line, share in zip(lines, allocate(shared, weights)):
--            line["shared_discount_cents"] = share
--            line["discount_cents"] = (
--                line["category_discount_cents"] + share)
--            line["net_cents"] -= share
++        shared = threshold_discount + coupon_discount
 +        self._allocate_shared(lines, shared)
-         return {
-             "subtotal_cents": subtotal,
-             "category_discount_cents": category_discount,
-             "threshold_discount_cents": threshold_discount,
-             "coupon_discount_cents": coupon_discount,
-             "discount_cents": category_discount + shared,
--            "net_subtotal_cents": subtotal - category_discount - shared,
++        return {
++            "subtotal_cents": subtotal,
++            "category_discount_cents": category_discount,
++            "threshold_discount_cents": threshold_discount,
++            "coupon_discount_cents": coupon_discount,
++            "discount_cents": category_discount + shared,
 +            "net_subtotal_cents": after_category - shared,
-         }
- 
++        }
++
 +    def _apply_category(self, lines, promo_codes):
 +        total = 0
 +        for code in promo_codes:
@@ -745,42 +907,60 @@ index 82035e3..e1cd044 100644
 +            line["shared_discount_cents"] = share
 +            line["discount_cents"] = (line["category_discount_cents"] + share)
 +            line["net_cents"] -= share
-+
+ 
      def explain(self, lines, promo_codes=(), coupon_cents=0):
-         priced = [dict(line) for line in lines]
-         summary = self.price(priced, promo_codes, coupon_cents)
+-        raise NotImplementedError("not implemented")
++        priced = [dict(line) for line in lines]
++        summary = self.price(priced, promo_codes, coupon_cents)
++        return {"summary": summary, "lines": priced}
 diff --git a/workspace/checkout/refund_engine.py b/workspace/checkout/refund_engine.py
-index d129680..5af9f69 100644
+index 6d0a36b..5af9f69 100644
 --- a/workspace/checkout/refund_engine.py
 +++ b/workspace/checkout/refund_engine.py
-@@ -1,12 +1,15 @@
--"""Refund and price-drop arithmetic over placed order lines.
+@@ -1,5 +1,15 @@
+-"""Refund and price-drop arithmetic over placed order lines."""
 +"""Partial refunds and price protection against the frozen snapshot.
-+
+ 
 +Each order line has a refundable amount: line net plus line tax plus its
 +share of shipping, allocated proportionally to line net with the largest
 +remainder rule, so line refundable amounts sum exactly to the paid total.
 +Refunding is cumulative-rounded: after k of n units the refunded total
 +for the line is the refundable amount times k over n, rounded half up,
 +so refunding every unit returns the refundable amount to the cent.
- 
--Line values combine the frozen line net and tax with a share of
--the shipping charge. Amounts here are plain per-unit arithmetic;
--the exact reconciliation contract is maintenance work described
--in the task brief.
- """
- 
--from checkout.money_allocation import allocate
++
++"""
++
 +from checkout.money_allocation import allocate, cumulative_share
  from checkout.shipping_policy import ShippingPolicy
  
  
-@@ -36,8 +39,12 @@ class RefundEngine:
-             raise ValueError("refund qty must be positive")
-         if line["refunded_qty"] + qty > line["qty"]:
-             raise ValueError("refunding more units than ordered")
--        unit_value = line["refundable_cents"] // line["qty"]
--        return unit_value * qty
+@@ -8,13 +18,56 @@ class RefundEngine:
+         self.shipping_policy = shipping_policy or ShippingPolicy()
+ 
+     def refundable_lines(self, order):
+-        raise NotImplementedError("not implemented")
++        lines = order["lines"]
++        shares = self.shipping_policy.allocate_to_lines(
++            order["shipping_cents"], lines)
++        result = []
++        for line, share in zip(lines, shares):
++            entry = dict(line)
++            entry["shipping_share_cents"] = share
++            entry["refundable_cents"] = (line["net_cents"]
++                                         + line["tax_cents"] + share)
++            entry.setdefault("refunded_qty", 0)
++            entry.setdefault("refunded_cents", 0)
++            entry.setdefault("protection_baseline_cents",
++                             line["unit_price_cents"])
++            result.append(entry)
++        return result
+ 
+     def refund_amount(self, line, qty):
+-        raise NotImplementedError("not implemented")
++        if qty <= 0:
++            raise ValueError("refund qty must be positive")
++        if line["refunded_qty"] + qty > line["qty"]:
++            raise ValueError("refunding more units than ordered")
 +        target = cumulative_share(
 +            line["refundable_cents"],
 +            line["refunded_qty"] + qty, line["qty"])
@@ -789,20 +969,23 @@ index d129680..5af9f69 100644
 +
  
      def protection_amount(self, order, current_prices):
-         total = 0
-@@ -47,9 +54,20 @@ class RefundEngine:
-                                 line["unit_price_cents"])
-             drop = baseline - current
-             if drop > 0:
--                total += drop * line["qty"]
+-        raise NotImplementedError("not implemented")
++        total = 0
++        for line in order["lines"]:
++            current = current_prices[line["sku"]]
++            baseline = line.get("protection_baseline_cents",
++                                line["unit_price_cents"])
++            drop = baseline - current
++            if drop > 0:
 +                remaining_qty = line["qty"] - line.get("refunded_qty", 0)
 +                total += drop * remaining_qty
 +            line["protection_baseline_cents"] = min(baseline, current)
-         return total
++        return total
  
      def allocate_shipping(self, shipping_cents, lines):
-         return allocate(shipping_cents,
-                         [line["net_cents"] for line in lines])
+-        raise NotImplementedError("not implemented")
++        return allocate(shipping_cents,
++                        [line["net_cents"] for line in lines])
 +
 +    def validate_refundable(self, order):
 +        lines = self.refundable_lines(order)
@@ -813,44 +996,61 @@ index d129680..5af9f69 100644
 +            "matches_paid": total == order["paid_cents"],
 +        }
 diff --git a/workspace/checkout/shipping_policy.py b/workspace/checkout/shipping_policy.py
-index 30fcaeb..f049f79 100644
+index f51a745..f049f79 100644
 --- a/workspace/checkout/shipping_policy.py
 +++ b/workspace/checkout/shipping_policy.py
-@@ -1,8 +1,9 @@
--"""Shipping charge and parcel bookkeeping.
+@@ -1,19 +1,59 @@
+-"""Shipping charge and parcel bookkeeping."""
 +"""Shipping tiers and parcel planning.
- 
--The current policy charges one flat fee for a non-empty cart and
--records parcels as they are planned. Tiered pricing and shipment
--validation are maintenance work described in the task brief.
++
 +Shipping depends on the discounted net subtotal: free at 7500 cents or
 +more, 499 cents from 3500 cents, otherwise 899 cents. An empty cart ships
 +for zero. The policy also splits a shipping charge across order lines for
 +refund purposes and plans parcels against what an order still owes.
- """
++"""
++
++from checkout.money_allocation import allocate
++
++FREE_SHIPPING_FLOOR = 7500
++MID_SHIPPING_FLOOR = 3500
++MID_SHIPPING_FEE = 499
++LOW_SHIPPING_FEE = 899
  
- from checkout.money_allocation import allocate
-@@ -28,8 +29,15 @@ class ShippingPolicy:
+ 
+ class ShippingPolicy:
++    def __init__(self, free_floor=FREE_SHIPPING_FLOOR,
++                 mid_floor=MID_SHIPPING_FLOOR,
++                 mid_fee=MID_SHIPPING_FEE,
++                 low_fee=LOW_SHIPPING_FEE):
++        if not (0 <= mid_floor <= free_floor):
++            raise ValueError("shipping floors are out of order")
++        self.free_floor = free_floor
++        self.mid_floor = mid_floor
++        self.mid_fee = mid_fee
++        self.low_fee = low_fee
++
      def fee_cents(self, net_subtotal_cents, line_count):
-         if line_count <= 0:
-             return 0
+-        raise NotImplementedError("not implemented")
++        if line_count <= 0:
++            return 0
 +        if net_subtotal_cents >= self.free_floor:
 +            return 0
 +        if net_subtotal_cents >= self.mid_floor:
 +            return self.mid_fee
-         return self.low_fee
- 
++        return self.low_fee
++
 +    def amount_to_free_shipping(self, net_subtotal_cents):
 +        return max(self.free_floor - net_subtotal_cents, 0)
-+
+ 
      def allocate_to_lines(self, shipping_cents, lines):
-         weights = [line["net_cents"] for line in lines]
-         return allocate(shipping_cents, weights)
-@@ -37,11 +45,15 @@ class ShippingPolicy:
+-        raise NotImplementedError("not implemented")
++        weights = [line["net_cents"] for line in lines]
++        return allocate(shipping_cents, weights)
+ 
      def tier_name(self, net_subtotal_cents, line_count):
-         if line_count <= 0:
-             return "empty"
--        return "standard"
+-        raise NotImplementedError("not implemented")
++        if line_count <= 0:
++            return "empty"
 +        if net_subtotal_cents >= self.free_floor:
 +            return "free"
 +        if net_subtotal_cents >= self.mid_floor:
@@ -859,15 +1059,19 @@ index 30fcaeb..f049f79 100644
  
  
  class ParcelPlanner:
--    """Records shipped quantities per order."""
+-    """Parcel records per order."""
 +    """Tracks shipped quantities per order and validates new parcels."""
  
      def __init__(self):
          self.parcels = {}
-@@ -52,6 +64,13 @@ class ParcelPlanner:
-         if not items:
-             raise ValueError("parcel must contain at least one item")
-         shipped = self.shipped_by_order.setdefault(order_id, {})
+@@ -21,15 +61,46 @@ class ParcelPlanner:
+         self._sequence = 0
+ 
+     def plan(self, order_id, ordered, items):
+-        raise NotImplementedError("not implemented")
++        if not items:
++            raise ValueError("parcel must contain at least one item")
++        shipped = self.shipped_by_order.setdefault(order_id, {})
 +        for sku, qty in items.items():
 +            if sku not in ordered:
 +                raise ValueError("sku not on order: %s" % sku)
@@ -875,10 +1079,15 @@ index 30fcaeb..f049f79 100644
 +                raise ValueError("parcel qty must be a positive integer")
 +            if shipped.get(sku, 0) + qty > ordered[sku]:
 +                raise ValueError("shipping more than ordered for %s" % sku)
-         self._sequence += 1
-         parcel_id = "parcel-%d" % self._sequence
-         record = {"parcel_id": parcel_id, "order_id": order_id,
-@@ -64,6 +83,11 @@ class ParcelPlanner:
++        self._sequence += 1
++        parcel_id = "parcel-%d" % self._sequence
++        record = {"parcel_id": parcel_id, "order_id": order_id,
++                  "items": dict(items)}
++        self.parcels[parcel_id] = record
++        for sku, qty in items.items():
++            shipped[sku] = shipped.get(sku, 0) + qty
++        return parcel_id
+ 
      def shipped(self, order_id):
          return dict(self.shipped_by_order.get(order_id, {}))
  
@@ -888,9 +1097,15 @@ index 30fcaeb..f049f79 100644
 +                for sku, qty in ordered.items()}
 +
      def status_for(self, order_id, ordered):
-         shipped = self.shipped_by_order.get(order_id, {})
-         if not shipped:
-@@ -76,3 +100,7 @@ class ParcelPlanner:
+-        raise NotImplementedError("not implemented")
++        shipped = self.shipped_by_order.get(order_id, {})
++        if not shipped:
++            return "placed"
++        if all(shipped.get(sku, 0) >= qty for sku, qty in ordered.items()):
++            return "shipped"
++        return "partially_shipped"
+ 
+     def parcel_items(self, parcel_id):
          if parcel_id not in self.parcels:
              raise KeyError("unknown parcel: %s" % parcel_id)
          return dict(self.parcels[parcel_id]["items"])
@@ -899,14 +1114,13 @@ index 30fcaeb..f049f79 100644
 +        return [dict(record) for record in self.parcels.values()
 +                if record["order_id"] == order_id]
 diff --git a/workspace/checkout/tax_calculator.py b/workspace/checkout/tax_calculator.py
-index 4d5a034..ddca8d8 100644
+index 67fba09..ddca8d8 100644
 --- a/workspace/checkout/tax_calculator.py
 +++ b/workspace/checkout/tax_calculator.py
-@@ -1,15 +1,26 @@
+@@ -1,12 +1,34 @@
 -"""Per-line tax calculation for quoted carts."""
 +"""Per-line tax calculation on discounted line nets.
- 
--from checkout.money_allocation import divide_truncating
++
 +Tax is charged once per line on the discounted net at the line rate in
 +basis points, rounded half up to whole cents. The calculator also carries
 +the multi-currency reporting view: amounts stay in the order currency for
@@ -923,16 +1137,25 @@ index 4d5a034..ddca8d8 100644
 +        self.reporting_rates = dict(reporting_rates or {})
 +
      def line_tax_cents(self, net_cents, tax_bps):
-         if net_cents < 0:
-             raise ValueError("net_cents cannot be negative")
-         if tax_bps < 0 or tax_bps > 10000:
-             raise ValueError("tax_bps out of range")
--        return divide_truncating(net_cents * tax_bps, 10000)
+-        raise NotImplementedError("not implemented")
++        if net_cents < 0:
++            raise ValueError("net_cents cannot be negative")
++        if tax_bps < 0 or tax_bps > 10000:
++            raise ValueError("tax_bps out of range")
 +        return round_half_up(net_cents * tax_bps, 10000)
  
      def apply_to_lines(self, lines):
-         total = 0
-@@ -28,3 +39,42 @@ class TaxCalculator:
+-        raise NotImplementedError("not implemented")
++        total = 0
++        for line in lines:
++            line["tax_cents"] = self.line_tax_cents(
++                line["net_cents"], line["tax_bps"])
++            total += line["tax_cents"]
++        return total
+ 
+     def tax_by_category(self, lines):
+         grouped = {}
+@@ -17,3 +39,42 @@ class TaxCalculator:
              bucket["tax_cents"] += line["tax_cents"]
              bucket["lines"] += 1
          return grouped

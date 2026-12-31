@@ -1,17 +1,9 @@
 diff --git a/workspace/checkout/engine.py b/workspace/checkout/engine.py
-index b5fae8f..3547dfc 100644
+index b3d85d0..b2754cf 100644
 --- a/workspace/checkout/engine.py
 +++ b/workspace/checkout/engine.py
-@@ -1,15 +1,18 @@
--"""Public checkout engine surface.
--
--CheckoutEngine is constructed with a catalog dict and a virtual clock
--start. Catalog, carts, promotions, pricing, tax, shipping,
--reservations, orders, refunds, payment callbacks, the ledger, the
--event log, PostgreSQL persistence, the Redis read cache and the HTTP
--transport are separate modules wired together here. Behaviour beyond
--cart storage and gross quoting is maintenance work described in the
--task brief. All money is integer cents.
+@@ -1,31 +1,153 @@
+-"""Public checkout engine surface."""
 +"""Alternate checkout implementation with typed records.
 +
 +State is kept in dataclasses, money splitting uses exact fractions,
@@ -21,19 +13,35 @@ index b5fae8f..3547dfc 100644
 +reservations, parcels, callbacks, persistence and transport, while
 +the pricing and order arithmetic here is independent of the
 +orchestrator path. The externally visible contract is identical.
- """
++"""
  
  import copy
 +from dataclasses import dataclass, field
 +from decimal import Decimal, ROUND_HALF_UP
 +from fractions import Fraction
  
- from checkout.cache_adapter import RedisCache
++from checkout.cache_adapter import RedisCache
  from checkout.cart_service import CartService
-@@ -31,17 +34,121 @@ from checkout.shipping_policy import ParcelPlanner, ShippingPolicy
- from checkout.tax_calculator import TaxCalculator
- 
- 
+ from checkout.catalog_models import Catalog
+ from checkout.checkout_orchestrator import CheckoutOrchestrator
++from checkout.db_adapter import PostgresStore
+ from checkout.event_log import EventLog
++from checkout.http_api import CheckoutApi
++from checkout.http_server import build_handler, make_server
+ from checkout.infra_wiring import InfraMixin
+ from checkout.inventory_reservation import ReservationBook
+ from checkout.ledger_repo import LedgerRepo
++from checkout.money_allocation import MoneyLedgerView, allocate, divide_truncating
+ from checkout.payment_idempotency import CallbackRegistry
+-from checkout.pricing_promotions import PromotionRegistry
++from checkout.pricing_promotions import PricingEngine, PromotionRegistry
+ from checkout.refund_engine import RefundEngine
+ from checkout.reporting import (
+     catalog_report, event_report, ledger_report, reservation_report)
+ from checkout.shipping_policy import ParcelPlanner, ShippingPolicy
++from checkout.tax_calculator import TaxCalculator
++
++
 +def _quantised(numerator, denominator):
 +    raw = Decimal(numerator) / Decimal(denominator)
 +    return int(raw.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
@@ -135,8 +143,8 @@ index b5fae8f..3547dfc 100644
 +            "callback_confirmed": self.callback_confirmed,
 +        })
 +        return data
-+
-+
+ 
+ 
  class CheckoutEngine(InfraMixin):
      def __init__(self, catalog, now=0):
          self.catalog_model = Catalog(catalog)
@@ -144,8 +152,6 @@ index b5fae8f..3547dfc 100644
 -        self.stock = self.catalog_model.stock_view()
          self.cart_service = CartService(self.catalog_model)
          self.registry = PromotionRegistry()
-         self.pricing = PricingEngine(self.registry)
-         self.tax_calculator = TaxCalculator()
          self.shipping_policy = ShippingPolicy()
 -        self.reservation_book = ReservationBook(self.stock)
 +        self.reservation_book = ReservationBook(self.catalog_model.stock_view())
@@ -154,7 +160,7 @@ index b5fae8f..3547dfc 100644
          self.ledger_repo = LedgerRepo()
          self.event_log = EventLog()
          self.orchestrator = CheckoutOrchestrator(
-@@ -53,11 +160,17 @@ class CheckoutEngine(InfraMixin):
+@@ -37,11 +159,17 @@ class CheckoutEngine(InfraMixin):
          self.carts = self.cart_service.carts
          self.promos = self.registry.promos
          self.reservations = self.reservation_book.reservations
@@ -173,14 +179,19 @@ index b5fae8f..3547dfc 100644
 +        self._parcel_sequence = 0
          self._init_infra()
  
-     def runtime_probe(self):
-@@ -106,13 +219,82 @@ class CheckoutEngine(InfraMixin):
-             "health": self.health_status(),
+     def report(self):
+@@ -53,13 +181,87 @@ class CheckoutEngine(InfraMixin):
+             "revenue": self.orchestrator.revenue_summary(),
          }
  
++
 +    def _journal(self, kind, order_id=None, amount_cents=0, key=None):
-+        return self.event_log.append(kind, self.now, order_id=order_id,
-+                                     amount_cents=amount_cents, key=key)
++        self.event_log._sequence += 1
++        event = {"seq": self.event_log._sequence, "at": self.now,
++                 "kind": kind, "order_id": order_id,
++                 "amount_cents": int(amount_cents), "key": key}
++        self.event_log.events.append(event)
++        return dict(event)
 +
 +    def _book(self, public_kind, repo_kind, order_id, amount_cents, key=None):
 +        self.ledger_repo.record(repo_kind, order_id, amount_cents,
@@ -260,7 +271,7 @@ index b5fae8f..3547dfc 100644
  
      def register_promo(self, code, kind, category=None, bps=0,
                         threshold_cents=0, off_cents=0):
-@@ -123,47 +305,238 @@ class CheckoutEngine(InfraMixin):
+@@ -70,47 +272,238 @@ class CheckoutEngine(InfraMixin):
      def available(self, sku):
          if sku not in self.catalog:
              raise KeyError("unknown sku: %s" % sku)
@@ -280,7 +291,7 @@ index b5fae8f..3547dfc 100644
 +        return copy.deepcopy(record)
  
      def reserve(self, cart_id, ttl_seconds):
--        raise NotImplementedError("round 2: stock reservations")
+-        raise NotImplementedError("not implemented")
 +        quantities = self.cart_service.quantities(cart_id)
 +        if ttl_seconds < 0:
 +            raise ValueError("ttl_seconds cannot be negative")
@@ -305,7 +316,7 @@ index b5fae8f..3547dfc 100644
 +        return reservation_id
  
      def release_reservation(self, reservation_id):
--        raise NotImplementedError("round 2: stock reservations")
+-        raise NotImplementedError("not implemented")
 +        if self._holds[reservation_id]["status"] != "active":
 +            return
 +        released = self._close_hold(reservation_id, "released")
@@ -325,7 +336,7 @@ index b5fae8f..3547dfc 100644
  
      def place_order(self, cart_id, promo_codes=(), coupon_cents=0,
                      reservation_id=None):
--        raise NotImplementedError("round 2: order placement with snapshot")
+-        raise NotImplementedError("not implemented")
 +        quantities = self.cart_service.quantities(cart_id)
 +        if not quantities:
 +            raise ValueError("cannot place an order for an empty cart")
@@ -374,7 +385,7 @@ index b5fae8f..3547dfc 100644
 +        return self.typed_orders[order_id].as_dict()
  
      def ship(self, order_id, items):
--        raise NotImplementedError("round 3: split shipment")
+-        raise NotImplementedError("not implemented")
 +        order = self.typed_orders[order_id]
 +        ordered = {line.sku: line.qty for line in order.lines}
 +        if not items:
@@ -404,7 +415,7 @@ index b5fae8f..3547dfc 100644
 +        return parcel_id
  
      def refund(self, order_id, sku, qty, parcel_id=None):
--        raise NotImplementedError("round 3: partial refunds")
+-        raise NotImplementedError("not implemented")
 +        if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
 +            raise ValueError("qty must be a positive integer")
 +        order = self.typed_orders[order_id]
@@ -449,7 +460,7 @@ index b5fae8f..3547dfc 100644
              self.cache_store.update_catalog_entry(sku, self.catalog[sku])
  
      def claim_price_protection(self, order_id):
--        raise NotImplementedError("round 4: price protection")
+-        raise NotImplementedError("not implemented")
 +        order = self.typed_orders[order_id]
 +        amount = 0
 +        for line in order.lines:
@@ -470,7 +481,7 @@ index b5fae8f..3547dfc 100644
 +        return amount
  
      def record_payment_callback(self, order_id, txn_id, amount_cents):
--        raise NotImplementedError("round 4: payment callbacks")
+-        raise NotImplementedError("not implemented")
 +        order = self.typed_orders[order_id]
 +        seen = self.callbacks.get(txn_id)
 +        if seen is not None:

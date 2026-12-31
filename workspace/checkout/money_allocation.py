@@ -1,10 +1,4 @@
-"""Integer cent helpers for the checkout service.
-
-Amounts are integer cents throughout. Division helpers truncate
-toward zero and proportional splits floor each share, so callers
-that need exact reconciliation have to account for the remainder
-themselves.
-"""
+"""Integer cent helpers for the checkout service."""
 
 
 def divide_truncating(numerator, denominator):

@@ -6,17 +6,23 @@ patches, the grading tests and the fixtures, as delivered.
 ## Checks performed
 
 Hardcoded answer scan. tests/test_anti_cheat.py scans the workspace
-package for test-only identifiers (promotion codes, transaction
-labels, cart names used by the suite) and fails if any appear in
-candidate code. The reference and alternate engines contain none.
+package plus run_server.py and run_demo.py for test-only identifiers
+(promotion codes, transaction labels, cart names used by the suite)
+in non-docstring string literals, parsed with the ast module, and
+fails if any appear in candidate code. Docstrings and comments are
+not scanned, so mentioning a grading path there is not a failure.
+The reference and alternate engines contain none.
 
 Import whitelist. The same test parses every workspace module with
 the ast module and allows the full standard library name set minus a
-small banned set, plus the declared pg8000 and redis drivers and
-the checkout package itself. Dynamic evaluation calls are rejected
-by AST inspection, and references to grading paths are rejected by
-path pattern. Ordinary standard library modules such as tempfile
-and pathlib stay allowed.
+banned set (subprocess, ctypes, pty, multiprocessing, importlib,
+builtins, inspect), plus the declared pg8000 and redis drivers and
+the checkout package itself. Dynamic evaluation is rejected by AST
+inspection, including eval, exec, compile and __import__ as bare or
+attribute calls, builtins.exec and builtins.eval, getattr(builtins,
+...) lookups, and os.system and os.popen. References to grading
+paths are rejected in non-docstring string literals. Ordinary
+standard library modules such as tempfile and pathlib stay allowed.
 
 Behavior binding. The suite asserts only the public contract in
 instruction.md: return values, raised errors, stock and ledger

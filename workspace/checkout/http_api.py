@@ -8,7 +8,7 @@ socket path and the in-process path share routing and error mapping.
 
 Routes cover health, catalog reads, cart mutation, quoting,
 reservation, order placement, shipment, refund, price protection, the
-payment callback webhook and the event log. Errors map KeyError to
+payment callback webhook, the event log and the operational report. Errors map KeyError to
 404, ValueError to 422 and infrastructure failures to 503.
 """
 
@@ -32,6 +32,7 @@ class CheckoutApi:
             ("POST", "/orders/price-protection", self._price_protection),
             ("POST", "/webhooks/payment-callback", self._callback),
             ("GET", "/events", self._events),
+            ("GET", "/report", self._report),
             ("POST", "/carts/available", self._available),
             ("POST", "/reservations/release", self._release_reservation),
             ("POST", "/clock/advance", self._advance_time),
@@ -124,6 +125,9 @@ class CheckoutApi:
     def _callback(self, body):
         return self.engine.record_payment_callback(
             body["order_id"], body["txn_id"], body["amount_cents"])
+
+    def _report(self, body):
+        return self.engine.report()
 
     def _events(self, body):
         return {"events": self.engine.get_events()}

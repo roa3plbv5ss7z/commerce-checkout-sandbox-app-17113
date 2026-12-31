@@ -75,12 +75,9 @@ checks/milestones_report.json.
 
 ## Layout
 
-workspace/ is the candidate starting point: the baseline engine, the
-service modules around it (catalog, cart, pricing, tax, shipping,
-reservations, orchestration, payment idempotency, refunds, ledger,
-events, PostgreSQL adapter, Redis cache adapter, HTTP router, TCP
-HTTP server, infrastructure wiring), the smoke demo and the server
-entrypoint. db/init/ holds the single PostgreSQL schema file.
+workspace/ is the candidate starting point: the baseline engine and
+the service modules around it (`cache_adapter.py`, `cart_service.py`, `catalog_models.py`, `checkout_orchestrator.py`, `db_adapter.py`, `engine.py`, `event_log.py`, `http_api.py`, `http_server.py`, `infra_wiring.py`, `inventory_reservation.py`, `ledger_repo.py`, `money_allocation.py`, `payment_idempotency.py`, `pricing_promotions.py`, `refund_engine.py`, `reporting.py`, `shipping_policy.py`, `tax_calculator.py`),
+the smoke demo and the server entrypoint. db/init/ holds the single PostgreSQL schema file.
 fixtures/ holds the deterministic seed generator and its generated
 catalog, promotions and order events. tests/ is the behavior-only
 grading suite, split by round plus cross-round invariants, anti-cheat

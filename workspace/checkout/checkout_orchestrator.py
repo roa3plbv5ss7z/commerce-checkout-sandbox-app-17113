@@ -1,10 +1,4 @@
-"""Quote assembly and order record storage.
-
-The orchestrator prices a cart from its gross lines and keeps the
-order records the engine creates. Discount, tax and shipping
-behaviour beyond the gross subtotal is maintenance work described
-in the task brief.
-"""
+"""Quote assembly and order record storage."""
 
 import copy
 
@@ -39,37 +33,10 @@ class CheckoutOrchestrator:
         }
 
     def check_stock(self, quantities, held=None):
-        for sku, qty in quantities.items():
-            if qty > self.reservations.available(sku):
-                raise ValueError("insufficient stock for %s" % sku)
-        return True
+        raise NotImplementedError("not implemented")
 
     def freeze_snapshot(self, quote, promo_codes, coupon_cents, at):
-        self._order_sequence += 1
-        order_id = "order-%d" % self._order_sequence
-        order = {
-            "order_id": order_id,
-            "cart_id": quote["cart_id"],
-            "lines": copy.deepcopy(quote["lines"]),
-            "subtotal_cents": quote["subtotal_cents"],
-            "discount_cents": quote["discount_cents"],
-            "net_subtotal_cents": quote["net_subtotal_cents"],
-            "tax_cents": quote["tax_cents"],
-            "shipping_cents": quote["shipping_cents"],
-            "total_cents": quote["total_cents"],
-            "paid_cents": quote["total_cents"],
-            "refunded_cents": 0,
-            "protection_cents": 0,
-            "promo_codes": list(promo_codes),
-            "coupon_cents": int(coupon_cents),
-            "status": "placed",
-            "shipped": {},
-            "parcels": {},
-            "callback_confirmed": False,
-            "placed_at": int(at),
-        }
-        self.orders[order_id] = order
-        return order
+        raise NotImplementedError("not implemented")
 
     def get_order(self, order_id):
         if order_id not in self.orders:
