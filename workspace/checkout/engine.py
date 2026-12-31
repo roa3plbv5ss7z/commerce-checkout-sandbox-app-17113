@@ -78,9 +78,11 @@ class CheckoutEngine(InfraMixin):
         return self.reservation_book.available(sku)
 
     def reserve(self, cart_id, ttl_seconds):
+        """Hold the cart quantities; return a reservation id."""
         raise NotImplementedError("not implemented")
 
     def release_reservation(self, reservation_id):
+        """Release a held reservation early."""
         raise NotImplementedError("not implemented")
 
     def advance_time(self, seconds):
@@ -89,15 +91,18 @@ class CheckoutEngine(InfraMixin):
 
     def place_order(self, cart_id, promo_codes=(), coupon_cents=0,
                     reservation_id=None):
+        """Place an order for a cart; return the order id."""
         raise NotImplementedError("not implemented")
 
     def get_order(self, order_id):
         return copy.deepcopy(self.orders[order_id])
 
     def ship(self, order_id, items):
+        """Ship items as one parcel; return the parcel id."""
         raise NotImplementedError("not implemented")
 
     def refund(self, order_id, sku, qty, parcel_id=None):
+        """Refund qty units of a line; return the refund dict."""
         raise NotImplementedError("not implemented")
 
     def update_price(self, sku, price_cents):
@@ -107,9 +112,11 @@ class CheckoutEngine(InfraMixin):
             self.cache_store.update_catalog_entry(sku, self.catalog[sku])
 
     def claim_price_protection(self, order_id):
+        """Pay any price drop for an order; return cents paid."""
         raise NotImplementedError("not implemented")
 
     def record_payment_callback(self, order_id, txn_id, amount_cents):
+        """Record a payment confirmation; return the result dict."""
         raise NotImplementedError("not implemented")
 
     def get_events(self):

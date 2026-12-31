@@ -120,6 +120,28 @@ copy of the order record including lines, totals, `paid_cents`,
 `refunded_cents`, `protection_cents`, `status`, `shipped`, `parcels` and
 `callback_confirmed`.
 
+## Implementation notes
+
+You may implement the rounds inside `workspace/checkout/engine.py`
+alone, or spread the work across the service modules; only the
+public `CheckoutEngine` behaviour and the live persistence contract
+are graded. Keep the constructor wiring and `_init_infra()` intact.
+After any mutation of an order, call `self.persist_order(order_id)`;
+after creating, releasing, expiring or consuming a reservation,
+call `self.persist_reservation(record)` with a dict carrying
+`reservation_id`, `cart_id`, `items`, `created_at`, `expires_at` and
+`status`. `get_order(order_id)` must return a copy of a dict that
+carries at least `order_id`, `cart_id`, `lines`, the quote totals,
+`paid_cents`, `refunded_cents`, `protection_cents`, `promo_codes`,
+`coupon_cents`, `status`, `shipped` (sku to shipped qty), `parcels`
+(parcel id to its items dict), `callback_confirmed` and
+`placed_at`. Each frozen line carries the quote line fields plus
+whatever refund bookkeeping you need. Ledger entries appended to
+`engine.ledger` are dicts with `kind`, `order_id`, `amount_cents`,
+`key` and `recorded_at`. Events returned by `get_events()` are
+dicts with `seq`, `at`, `ts`, `kind`, `order_id`, `amount_cents`
+and `key`, in append order with increasing `seq`.
+
 ## Round 3: split shipment and partial refunds
 
 `ship(order_id, items)` ships part or all of an order as one parcel and
@@ -141,6 +163,18 @@ refunding every unit returns the line refundable amount to the cent.
 Refunding more units than ordered raises `ValueError`. When a parcel id is
 given, refunded units against that parcel cannot exceed what the parcel
 shipped. Refunds use the frozen snapshot, never current prices or promos.
+A parcel id only has to be unique within the engine. Shipping updates
+the order `shipped` quantities and `parcels` mapping, and refunding
+updates the order `refunded_cents` total.
+
+Worked example. An order has two lines: line one net 3000 cents with
+tax 300 cents and quantity 3, line two net 1000 cents with tax 0.
+The net subtotal is 4000 cents, so shipping is 499 cents and the paid
+total is 4799 cents. Shipping shares by line net are 374 cents and
+125 cents, so the refundable amounts are 3674 cents and 1125 cents.
+Refunding line one one unit at a time pays 1225, then 1224, then
+1225 cents, because the cumulative targets are 1225, 2449 and 3674
+cents.
 
 ## Round 4: price protection and payment callbacks
 

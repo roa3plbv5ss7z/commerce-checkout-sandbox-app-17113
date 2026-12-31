@@ -109,7 +109,7 @@ index f0c8985..d27e755 100644
          placed = [order for order in self.orders.values()]
          return {
 diff --git a/workspace/checkout/engine.py b/workspace/checkout/engine.py
-index db6805a..4b71be5 100644
+index 228b155..4b71be5 100644
 --- a/workspace/checkout/engine.py
 +++ b/workspace/checkout/engine.py
 @@ -1,16 +1,30 @@
@@ -208,7 +208,7 @@ index db6805a..4b71be5 100644
      def add_to_cart(self, cart_id, sku, qty):
          return self.cart_service.add(cart_id, sku, qty)
  
-@@ -73,49 +117,168 @@ class CheckoutEngine(InfraMixin):
+@@ -73,56 +117,168 @@ class CheckoutEngine(InfraMixin):
                                 off_cents=off_cents)
  
      def available(self, sku):
@@ -218,6 +218,7 @@ index db6805a..4b71be5 100644
          return self.reservation_book.available(sku)
  
      def reserve(self, cart_id, ttl_seconds):
+-        """Hold the cart quantities; return a reservation id."""
 -        raise NotImplementedError("not implemented")
 +        quantities = self.cart_service.quantities(cart_id)
 +        reservation_id = self.reservation_book.reserve(
@@ -227,6 +228,7 @@ index db6805a..4b71be5 100644
 +        return reservation_id
  
      def release_reservation(self, reservation_id):
+-        """Release a held reservation early."""
 -        raise NotImplementedError("not implemented")
 +        record = self.reservation_book.get(reservation_id)
 +        if record["status"] != "active":
@@ -245,6 +247,7 @@ index db6805a..4b71be5 100644
  
      def place_order(self, cart_id, promo_codes=(), coupon_cents=0,
                      reservation_id=None):
+-        """Place an order for a cart; return the order id."""
 -        raise NotImplementedError("not implemented")
 +        quantities = self.cart_service.quantities(cart_id)
 +        if not quantities:
@@ -286,6 +289,7 @@ index db6805a..4b71be5 100644
          return copy.deepcopy(self.orders[order_id])
  
      def ship(self, order_id, items):
+-        """Ship items as one parcel; return the parcel id."""
 -        raise NotImplementedError("not implemented")
 +        order = self.orders[order_id]
 +        ordered = {line["sku"]: line["qty"] for line in order["lines"]}
@@ -298,6 +302,7 @@ index db6805a..4b71be5 100644
 +        return parcel_id
  
      def refund(self, order_id, sku, qty, parcel_id=None):
+-        """Refund qty units of a line; return the refund dict."""
 -        raise NotImplementedError("not implemented")
 +        self._require_qty(qty)
 +        order = self.orders[order_id]
@@ -344,6 +349,7 @@ index db6805a..4b71be5 100644
              self.cache_store.update_catalog_entry(sku, self.catalog[sku])
  
      def claim_price_protection(self, order_id):
+-        """Pay any price drop for an order; return cents paid."""
 -        raise NotImplementedError("not implemented")
 +        order = self.orders[order_id]
 +        current_prices = {sku: item["price_cents"]
@@ -363,6 +369,7 @@ index db6805a..4b71be5 100644
 +        return amount
  
      def record_payment_callback(self, order_id, txn_id, amount_cents):
+-        """Record a payment confirmation; return the result dict."""
 -        raise NotImplementedError("not implemented")
 +        order = self.orders[order_id]
 +        seen = self.callback_registry.lookup(txn_id)
