@@ -1,8 +1,8 @@
 diff --git a/workspace/checkout/engine.py b/workspace/checkout/engine.py
-index b3d85d0..b2754cf 100644
+index db6805a..9d95c1b 100644
 --- a/workspace/checkout/engine.py
 +++ b/workspace/checkout/engine.py
-@@ -1,31 +1,153 @@
+@@ -1,16 +1,33 @@
 -"""Public checkout engine surface."""
 +"""Alternate checkout implementation with typed records.
 +
@@ -38,10 +38,10 @@ index b3d85d0..b2754cf 100644
  from checkout.refund_engine import RefundEngine
  from checkout.reporting import (
      catalog_report, event_report, ledger_report, reservation_report)
- from checkout.shipping_policy import ParcelPlanner, ShippingPolicy
-+from checkout.tax_calculator import TaxCalculator
-+
-+
+@@ -18,15 +35,119 @@ from checkout.shipping_policy import ParcelPlanner, ShippingPolicy
+ from checkout.tax_calculator import TaxCalculator
+ 
+ 
 +def _quantised(numerator, denominator):
 +    raw = Decimal(numerator) / Decimal(denominator)
 +    return int(raw.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
@@ -143,8 +143,8 @@ index b3d85d0..b2754cf 100644
 +            "callback_confirmed": self.callback_confirmed,
 +        })
 +        return data
- 
- 
++
++
  class CheckoutEngine(InfraMixin):
      def __init__(self, catalog, now=0):
          self.catalog_model = Catalog(catalog)
@@ -160,7 +160,7 @@ index b3d85d0..b2754cf 100644
          self.ledger_repo = LedgerRepo()
          self.event_log = EventLog()
          self.orchestrator = CheckoutOrchestrator(
-@@ -37,11 +159,17 @@ class CheckoutEngine(InfraMixin):
+@@ -38,11 +159,17 @@ class CheckoutEngine(InfraMixin):
          self.carts = self.cart_service.carts
          self.promos = self.registry.promos
          self.reservations = self.reservation_book.reservations
@@ -180,8 +180,8 @@ index b3d85d0..b2754cf 100644
          self._init_infra()
  
      def report(self):
-@@ -53,13 +181,87 @@ class CheckoutEngine(InfraMixin):
-             "revenue": self.orchestrator.revenue_summary(),
+@@ -58,13 +185,87 @@ class CheckoutEngine(InfraMixin):
+                 for item in self.catalog.values()]),
          }
  
 +
@@ -271,7 +271,7 @@ index b3d85d0..b2754cf 100644
  
      def register_promo(self, code, kind, category=None, bps=0,
                         threshold_cents=0, off_cents=0):
-@@ -70,47 +272,238 @@ class CheckoutEngine(InfraMixin):
+@@ -75,47 +276,238 @@ class CheckoutEngine(InfraMixin):
      def available(self, sku):
          if sku not in self.catalog:
              raise KeyError("unknown sku: %s" % sku)

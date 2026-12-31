@@ -15,6 +15,7 @@ from checkout.refund_engine import RefundEngine
 from checkout.reporting import (
     catalog_report, event_report, ledger_report, reservation_report)
 from checkout.shipping_policy import ParcelPlanner, ShippingPolicy
+from checkout.tax_calculator import TaxCalculator
 
 
 class CheckoutEngine(InfraMixin):
@@ -51,6 +52,10 @@ class CheckoutEngine(InfraMixin):
             "events": event_report(self.get_events()),
             "reservations": reservation_report(self.reservations),
             "revenue": self.orchestrator.revenue_summary(),
+            "tax_by_category": TaxCalculator().tax_by_category([
+                {"category": item["category"], "net_cents": 0,
+                 "tax_cents": 0}
+                for item in self.catalog.values()]),
         }
 
     def add_to_cart(self, cart_id, sku, qty):

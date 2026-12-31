@@ -109,10 +109,10 @@ index f0c8985..d27e755 100644
          placed = [order for order in self.orders.values()]
          return {
 diff --git a/workspace/checkout/engine.py b/workspace/checkout/engine.py
-index b3d85d0..c91a06b 100644
+index db6805a..4b71be5 100644
 --- a/workspace/checkout/engine.py
 +++ b/workspace/checkout/engine.py
-@@ -1,31 +1,52 @@
+@@ -1,16 +1,30 @@
 -"""Public checkout engine surface."""
 +"""Commerce checkout engine wired through the service modules.
 +
@@ -145,8 +145,7 @@ index b3d85d0..c91a06b 100644
  from checkout.refund_engine import RefundEngine
  from checkout.reporting import (
      catalog_report, event_report, ledger_report, reservation_report)
- from checkout.shipping_policy import ParcelPlanner, ShippingPolicy
-+from checkout.tax_calculator import TaxCalculator
+@@ -19,14 +33,20 @@ from checkout.tax_calculator import TaxCalculator
  
  
  class CheckoutEngine(InfraMixin):
@@ -169,7 +168,7 @@ index b3d85d0..c91a06b 100644
          self.ledger_repo = LedgerRepo()
          self.event_log = EventLog()
          self.orchestrator = CheckoutOrchestrator(
-@@ -40,7 +61,7 @@ class CheckoutEngine(InfraMixin):
+@@ -41,7 +61,7 @@ class CheckoutEngine(InfraMixin):
          self.orders = self.orchestrator.orders
          self.ledger = []
          self.events = self.event_log.events
@@ -178,8 +177,8 @@ index b3d85d0..c91a06b 100644
          self.now = int(now)
          self._init_infra()
  
-@@ -53,6 +74,30 @@ class CheckoutEngine(InfraMixin):
-             "revenue": self.orchestrator.revenue_summary(),
+@@ -58,6 +78,30 @@ class CheckoutEngine(InfraMixin):
+                 for item in self.catalog.values()]),
          }
  
 +
@@ -209,7 +208,7 @@ index b3d85d0..c91a06b 100644
      def add_to_cart(self, cart_id, sku, qty):
          return self.cart_service.add(cart_id, sku, qty)
  
-@@ -68,49 +113,168 @@ class CheckoutEngine(InfraMixin):
+@@ -73,49 +117,168 @@ class CheckoutEngine(InfraMixin):
                                 off_cents=off_cents)
  
      def available(self, sku):

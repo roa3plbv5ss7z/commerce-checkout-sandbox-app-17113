@@ -8,6 +8,8 @@ integer cents so a report can be reconciled against the ledger.
 
 import copy
 
+from checkout.money_allocation import MoneyLedgerView
+
 
 def catalog_report(catalog):
     categories = {}
@@ -81,12 +83,11 @@ def order_report(order):
 
 
 def ledger_report(ledger):
-    by_kind = {}
+    by_kind = MoneyLedgerView(ledger).total_by_kind()
     by_order = {}
     for entry in ledger:
         kind = entry["kind"]
         amount = int(entry["amount_cents"])
-        by_kind[kind] = by_kind.get(kind, 0) + amount
         order_id = entry.get("order_id")
         bucket = by_order.setdefault(order_id, {"entries": 0, "net_cents": 0})
         bucket["entries"] += 1
