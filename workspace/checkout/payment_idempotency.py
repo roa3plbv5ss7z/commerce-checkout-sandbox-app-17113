@@ -1,11 +1,8 @@
-"""Payment callback idempotency.
+"""Payment provider callback records.
 
-The provider confirms a capture with a webhook carrying a transaction id.
-The first callback confirms the order. Replaying the same transaction id
-for the same order and amount is a no-op that reports a duplicate and
-credits nothing, because the capture already happened at placement.
-Reusing a transaction id for a different order or amount is an error.
-
+Callbacks are recorded by transaction id so the service can see
+which orders the provider has confirmed. Replay handling is
+maintenance work described in the task brief.
 """
 
 import copy
@@ -17,14 +14,8 @@ class CallbackRegistry:
         self.confirmations = []
 
     def record(self, order_id, txn_id, amount_cents, paid_cents, at):
-        if int(amount_cents) != int(paid_cents):
-            raise ValueError("callback amount does not match paid amount")
         seen = self.seen.get(txn_id)
         if seen is not None:
-            if (seen["order_id"] != order_id
-                    or seen["amount_cents"] != int(amount_cents)):
-                raise ValueError(
-                    "transaction id reused for a different order or amount")
             return {
                 "duplicate": True,
                 "credited_cents": int(amount_cents),
@@ -43,16 +34,6 @@ class CallbackRegistry:
             "credited_cents": 0,
             "confirmed_cents": int(amount_cents),
         }
-
-    def is_confirmed(self, order_id):
-        return any(record["order_id"] == order_id
-                   for record in self.confirmations)
-
-    def confirmation_for(self, order_id):
-        for record in self.confirmations:
-            if record["order_id"] == order_id:
-                return copy.deepcopy(record)
-        return None
 
     def lookup(self, txn_id):
         record = self.seen.get(txn_id)

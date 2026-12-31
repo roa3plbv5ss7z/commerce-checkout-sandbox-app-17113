@@ -1,15 +1,12 @@
-"""Partial refunds and price protection against the frozen snapshot.
+"""Refund and price-drop arithmetic over placed order lines.
 
-Each order line has a refundable amount: line net plus line tax plus its
-share of shipping, allocated proportionally to line net with the largest
-remainder rule, so line refundable amounts sum exactly to the paid total.
-Refunding is cumulative-rounded: after k of n units the refunded total
-for the line is the refundable amount times k over n, rounded half up,
-so refunding every unit returns the refundable amount to the cent.
-
+Line values combine the frozen line net and tax with a share of
+the shipping charge. Amounts here are plain per-unit arithmetic;
+the exact reconciliation contract is maintenance work described
+in the task brief.
 """
 
-from checkout.money_allocation import allocate, cumulative_share
+from checkout.money_allocation import allocate
 from checkout.shipping_policy import ShippingPolicy
 
 
@@ -42,14 +39,6 @@ class RefundEngine:
         unit_value = line["refundable_cents"] // line["qty"]
         return unit_value * qty
 
-    def cumulative_target(self, line, qty):
-        return cumulative_share(line["refundable_cents"],
-                                line["refunded_qty"] + qty, line["qty"])
-
-    def parcel_bounded_qty(self, line, parcel_items, already_refunded):
-        shipped = parcel_items.get(line["sku"], 0)
-        return max(shipped - already_refunded, 0)
-
     def protection_amount(self, order, current_prices):
         total = 0
         for line in order["lines"]:
@@ -58,20 +47,9 @@ class RefundEngine:
                                 line["unit_price_cents"])
             drop = baseline - current
             if drop > 0:
-                remaining_qty = line["qty"] - line.get("refunded_qty", 0)
-                total += drop * remaining_qty
-            line["protection_baseline_cents"] = min(baseline, current)
+                total += drop * line["qty"]
         return total
 
     def allocate_shipping(self, shipping_cents, lines):
         return allocate(shipping_cents,
                         [line["net_cents"] for line in lines])
-
-    def validate_refundable(self, order):
-        lines = self.refundable_lines(order)
-        total = sum(line["refundable_cents"] for line in lines)
-        return {
-            "refundable_total_cents": total,
-            "paid_cents": order["paid_cents"],
-            "matches_paid": total == order["paid_cents"],
-        }

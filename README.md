@@ -13,7 +13,7 @@ docker compose down -v --rmi local
 The stack has five services on one internal bridge network with no
 published ports. The db service runs postgres:16.4-alpine and applies
 the single schema file in db/init/ on first boot. The cache service
-runs redis:7.2-alpine. The api service runs the ThreadingHTTPServer
+runs redis:7.2.4-alpine. The api service runs the ThreadingHTTPServer
 in workspace/run_server.py; its health route measures PostgreSQL
 with SELECT 1 through pg8000 and Redis with PING through redis-py.
 The solve service mounts only the starting workspace source. The
@@ -96,7 +96,7 @@ checksum manifest.
 ## Reproducibility notes
 
 Base image pinned to python:3.12.7-slim-bookworm, database pinned to
-postgres:16.4-alpine, cache pinned to redis:7.2-alpine. Direct
+postgres:16.4-alpine, cache pinned to redis:7.2.4-alpine. Direct
 drivers are pinned in requirements.lock as pg8000==1.31.2 and
 redis==5.2.1 with their transitive dependencies, all under
 permissive licenses recorded in the provenance file and in

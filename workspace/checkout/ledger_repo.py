@@ -1,11 +1,8 @@
-"""Ledger repository: captures, refunds, protection and confirmations.
+"""Ledger repository for order money entries.
 
-The ledger is the money record. A capture credits the paid amount once, a
-payment callback only confirms that capture, and refunds plus price
-protection draw against the same paid cap. This module owns the
-in-memory repository and the parameterized SQL statement shapes that
-db_adapter executes through pg8000 in the compose environment, so both
-paths record identical rows.
+This module owns the in-memory repository and the parameterized SQL
+statement shapes that db_adapter executes through pg8000 in the
+compose environment, so both paths record identical rows.
 """
 
 import copy
@@ -77,8 +74,6 @@ class LedgerRepo:
     def headroom_cents(self, order_id):
         return self.captured_cents(order_id) - self.returned_cents(order_id)
 
-    def clamp_to_headroom(self, order_id, amount_cents):
-        return max(min(int(amount_cents), self.headroom_cents(order_id)), 0)
 
     def to_json_lines(self):
         return "\n".join(json.dumps(entry, sort_keys=True)

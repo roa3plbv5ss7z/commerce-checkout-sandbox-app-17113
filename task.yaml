@@ -7,7 +7,7 @@ stack:
   app: "Python 3.12.7 with pg8000 1.31.2 and redis 5.2.1 from requirements.lock"
   runtime: "python:3.12.7-slim-bookworm"
   database: "postgres:16.4-alpine with single schema file db/init/001_schema.sql"
-  cache: "redis:7.2-alpine read cache with TTL snapshots"
+  cache: "redis:7.2.4-alpine read cache with TTL snapshots"
   http: "ThreadingHTTPServer on port 8080 with measured health route"
 seed: 17113
 fixtures: {products: 120, promos: 36, order_events: 800}

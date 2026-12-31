@@ -32,7 +32,7 @@ The compose stack is the live environment. One internal bridge
 network carries five services. The `db` service runs
 `postgres:16.4-alpine` and applies the single schema file
 `db/init/001_schema.sql` on first boot. The `cache` service runs
-`redis:7.2-alpine`. The `api` service runs the real
+`redis:7.2.4-alpine`. The `api` service runs the real
 ThreadingHTTPServer from `workspace/run_server.py` on port 8080; its
 `/health` route measures PostgreSQL with `SELECT 1` through pg8000
 and Redis with `PING` through redis-py, and its business routes call
@@ -167,8 +167,10 @@ carries `duplicate`, `credited_cents` (always 0, a callback confirms a
 capture, it never credits again) and `confirmed_cents`. Reusing a
 transaction id for a different order or amount raises `ValueError`. A
 callback never changes `paid_cents` and never adds a second capture to the
-ledger. `engine.ledger` records captures, refunds, protection payments and
-callback confirmations. `get_events()` returns the append-only event log
+ledger. `engine.ledger` entries carry a `kind`: `payment_capture` for
+the capture recorded at placement, `refund` for refund payments,
+`price_protection` for protection payments and
+`payment_callback_confirmation` for callback confirmations. `get_events()` returns the append-only event log
 with sequence number, virtual timestamp, kind, order id, amount and key.
 Event kinds are `reservation_created`, `reservation_released`,
 `reservation_expired`, `reservation_consumed`, `order_placed`,

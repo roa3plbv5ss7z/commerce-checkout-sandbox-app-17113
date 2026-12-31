@@ -1,16 +1,12 @@
 """Public checkout engine surface.
 
 CheckoutEngine is constructed with a catalog dict and a virtual clock
-start. Catalog validation, cart storage, promotion registration, the
-quote orchestrator, reservations, refunds, payment callbacks, the
-ledger, the event log, PostgreSQL persistence, the Redis read cache
-and the HTTP transport are separate modules wired together here.
-
-The four maintenance rounds in instruction.md define the behaviour
-this surface must grow into: cart pricing with tax and shipping,
-promotion stacking with stock reservations, split shipment with
-partial refunds, then price protection with payment callbacks. All
-money is integer cents.
+start. Catalog, carts, promotions, pricing, tax, shipping,
+reservations, orders, refunds, payment callbacks, the ledger, the
+event log, PostgreSQL persistence, the Redis read cache and the HTTP
+transport are separate modules wired together here. Behaviour beyond
+cart storage and gross quoting is maintenance work described in the
+task brief. All money is integer cents.
 """
 
 import copy
@@ -26,7 +22,7 @@ from checkout.http_server import build_handler, make_server
 from checkout.infra_wiring import InfraMixin
 from checkout.inventory_reservation import ReservationBook
 from checkout.ledger_repo import LedgerRepo
-from checkout.money_allocation import MoneyLedgerView, allocate, round_half_up
+from checkout.money_allocation import MoneyLedgerView, allocate, divide_truncating
 from checkout.payment_idempotency import CallbackRegistry
 from checkout.pricing_promotions import PricingEngine, PromotionRegistry
 from checkout.refund_engine import RefundEngine
@@ -89,7 +85,7 @@ class CheckoutEngine(InfraMixin):
             "shipping_tier": self.shipping_policy.tier_name(
                 priced["summary"]["net_subtotal_cents"], len(lines)),
             "allocation": allocate(100, [1, 1, 1]),
-            "rounded": round_half_up(105, 10),
+            "rounded": divide_truncating(105, 10),
             "money_view": MoneyLedgerView(self.ledger).total_by_kind(),
             "reservation_audit": self.reservation_book.audit(),
             "ledger_audit": self.ledger_repo.audit(),
@@ -114,21 +110,9 @@ class CheckoutEngine(InfraMixin):
         return self.cart_service.add(cart_id, sku, qty)
 
     def quote(self, cart_id, promo_codes=(), coupon_cents=0):
-        lines = self.cart_service.gross_lines(cart_id)
-        subtotal = sum(line["gross_cents"] for line in lines)
-        return {
-            "cart_id": cart_id,
-            "subtotal_cents": subtotal,
-            "category_discount_cents": 0,
-            "threshold_discount_cents": 0,
-            "coupon_discount_cents": 0,
-            "discount_cents": 0,
-            "net_subtotal_cents": subtotal,
-            "tax_cents": 0,
-            "shipping_cents": 0,
-            "total_cents": subtotal,
-            "lines": lines,
-        }
+        return self.orchestrator.quote(
+            cart_id, promo_codes=tuple(promo_codes),
+            coupon_cents=coupon_cents)
 
     def register_promo(self, code, kind, category=None, bps=0,
                        threshold_cents=0, off_cents=0):

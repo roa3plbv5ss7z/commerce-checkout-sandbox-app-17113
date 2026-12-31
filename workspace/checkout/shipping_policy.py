@@ -1,9 +1,8 @@
-"""Shipping tiers and parcel planning.
+"""Shipping charge and parcel bookkeeping.
 
-Shipping depends on the discounted net subtotal: free at 7500 cents or
-more, 499 cents from 3500 cents, otherwise 899 cents. An empty cart ships
-for zero. The policy also splits a shipping charge across order lines for
-refund purposes and plans parcels against what an order still owes.
+The current policy charges one flat fee for a non-empty cart and
+records parcels as they are planned. Tiered pricing and shipment
+validation are maintenance work described in the task brief.
 """
 
 from checkout.money_allocation import allocate
@@ -29,14 +28,7 @@ class ShippingPolicy:
     def fee_cents(self, net_subtotal_cents, line_count):
         if line_count <= 0:
             return 0
-        if net_subtotal_cents >= self.free_floor:
-            return 0
-        if net_subtotal_cents >= self.mid_floor:
-            return self.mid_fee
         return self.low_fee
-
-    def amount_to_free_shipping(self, net_subtotal_cents):
-        return max(self.free_floor - net_subtotal_cents, 0)
 
     def allocate_to_lines(self, shipping_cents, lines):
         weights = [line["net_cents"] for line in lines]
@@ -45,15 +37,11 @@ class ShippingPolicy:
     def tier_name(self, net_subtotal_cents, line_count):
         if line_count <= 0:
             return "empty"
-        if net_subtotal_cents >= self.free_floor:
-            return "free"
-        if net_subtotal_cents >= self.mid_floor:
-            return "mid"
-        return "low"
+        return "standard"
 
 
 class ParcelPlanner:
-    """Tracks shipped quantities per order and validates new parcels."""
+    """Records shipped quantities per order."""
 
     def __init__(self):
         self.parcels = {}
@@ -64,13 +52,6 @@ class ParcelPlanner:
         if not items:
             raise ValueError("parcel must contain at least one item")
         shipped = self.shipped_by_order.setdefault(order_id, {})
-        for sku, qty in items.items():
-            if sku not in ordered:
-                raise ValueError("sku not on order: %s" % sku)
-            if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
-                raise ValueError("parcel qty must be a positive integer")
-            if shipped.get(sku, 0) + qty > ordered[sku]:
-                raise ValueError("shipping more than ordered for %s" % sku)
         self._sequence += 1
         parcel_id = "parcel-%d" % self._sequence
         record = {"parcel_id": parcel_id, "order_id": order_id,
@@ -82,11 +63,6 @@ class ParcelPlanner:
 
     def shipped(self, order_id):
         return dict(self.shipped_by_order.get(order_id, {}))
-
-    def remaining(self, order_id, ordered):
-        shipped = self.shipped_by_order.get(order_id, {})
-        return {sku: qty - shipped.get(sku, 0)
-                for sku, qty in ordered.items()}
 
     def status_for(self, order_id, ordered):
         shipped = self.shipped_by_order.get(order_id, {})
@@ -100,7 +76,3 @@ class ParcelPlanner:
         if parcel_id not in self.parcels:
             raise KeyError("unknown parcel: %s" % parcel_id)
         return dict(self.parcels[parcel_id]["items"])
-
-    def parcels_for_order(self, order_id):
-        return [dict(record) for record in self.parcels.values()
-                if record["order_id"] == order_id]

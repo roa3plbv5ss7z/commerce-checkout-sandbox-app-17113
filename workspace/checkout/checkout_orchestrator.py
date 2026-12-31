@@ -1,19 +1,12 @@
-"""Checkout orchestration: quote assembly and order snapshot freezing.
+"""Quote assembly and order record storage.
 
-The orchestrator is where the rounds couple. A quote flows through cart
-lines, promotion stacking, tax and shipping in that order, and placing an
-order freezes the quoted lines, totals and promotion codes into a
-snapshot that refunds and price protection later read instead of the live
-catalog. Stock is decremented once, and a reservation consumed by its own
-order is not released back by the clock.
-
+The orchestrator prices a cart from its gross lines and keeps the
+order records the engine creates. Discount, tax and shipping
+behaviour beyond the gross subtotal is maintenance work described
+in the task brief.
 """
 
 import copy
-
-from checkout.pricing_promotions import PricingEngine
-from checkout.shipping_policy import ShippingPolicy
-from checkout.tax_calculator import TaxCalculator
 
 
 class CheckoutOrchestrator:
@@ -25,29 +18,29 @@ class CheckoutOrchestrator:
         self.reservations = reservations
         self.ledger = ledger
         self.events = events
-        self.pricing = PricingEngine(registry)
-        self.tax = TaxCalculator()
-        self.shipping = ShippingPolicy()
         self.orders = {}
         self._order_sequence = 0
 
     def quote(self, cart_id, promo_codes=(), coupon_cents=0):
         lines = self.carts.gross_lines(cart_id)
-        summary = self.pricing.price(lines, promo_codes, coupon_cents)
-        tax_cents = self.tax.apply_to_lines(lines)
-        shipping_cents = self.shipping.fee_cents(
-            summary["net_subtotal_cents"], len(lines))
-        result = {"cart_id": cart_id, "lines": lines,
-                  "tax_cents": tax_cents, "shipping_cents": shipping_cents}
-        result.update(summary)
-        result["total_cents"] = (summary["net_subtotal_cents"] + tax_cents
-                                 + shipping_cents)
-        return result
+        subtotal = sum(line["gross_cents"] for line in lines)
+        return {
+            "cart_id": cart_id,
+            "subtotal_cents": subtotal,
+            "category_discount_cents": 0,
+            "threshold_discount_cents": 0,
+            "coupon_discount_cents": 0,
+            "discount_cents": 0,
+            "net_subtotal_cents": subtotal,
+            "tax_cents": 0,
+            "shipping_cents": 0,
+            "total_cents": subtotal,
+            "lines": lines,
+        }
 
     def check_stock(self, quantities, held=None):
-        held = held or {}
         for sku, qty in quantities.items():
-            if qty > self.reservations.available(sku) + held.get(sku, 0):
+            if qty > self.reservations.available(sku):
                 raise ValueError("insufficient stock for %s" % sku)
         return True
 
@@ -82,9 +75,6 @@ class CheckoutOrchestrator:
         if order_id not in self.orders:
             raise KeyError("unknown order: %s" % order_id)
         return copy.deepcopy(self.orders[order_id])
-
-    def order_ids(self):
-        return sorted(self.orders)
 
     def revenue_summary(self):
         placed = [order for order in self.orders.values()]

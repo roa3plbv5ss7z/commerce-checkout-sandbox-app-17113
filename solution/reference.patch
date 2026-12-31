@@ -1,19 +1,102 @@
+diff --git a/workspace/checkout/checkout_orchestrator.py b/workspace/checkout/checkout_orchestrator.py
+index 0e3657e..d27e755 100644
+--- a/workspace/checkout/checkout_orchestrator.py
++++ b/workspace/checkout/checkout_orchestrator.py
+@@ -1,13 +1,20 @@
+-"""Quote assembly and order record storage.
++"""Checkout orchestration: quote assembly and order snapshot freezing.
++
++The orchestrator is where the rounds couple. A quote flows through cart
++lines, promotion stacking, tax and shipping in that order, and placing an
++order freezes the quoted lines, totals and promotion codes into a
++snapshot that refunds and price protection later read instead of the live
++catalog. Stock is decremented once, and a reservation consumed by its own
++order is not released back by the clock.
+ 
+-The orchestrator prices a cart from its gross lines and keeps the
+-order records the engine creates. Discount, tax and shipping
+-behaviour beyond the gross subtotal is maintenance work described
+-in the task brief.
+ """
+ 
+ import copy
+ 
++from checkout.pricing_promotions import PricingEngine
++from checkout.shipping_policy import ShippingPolicy
++from checkout.tax_calculator import TaxCalculator
++
+ 
+ class CheckoutOrchestrator:
+     def __init__(self, catalog, carts, registry, reservations, ledger,
+@@ -18,29 +25,29 @@ class CheckoutOrchestrator:
+         self.reservations = reservations
+         self.ledger = ledger
+         self.events = events
++        self.pricing = PricingEngine(registry)
++        self.tax = TaxCalculator()
++        self.shipping = ShippingPolicy()
+         self.orders = {}
+         self._order_sequence = 0
+ 
+     def quote(self, cart_id, promo_codes=(), coupon_cents=0):
+         lines = self.carts.gross_lines(cart_id)
+-        subtotal = sum(line["gross_cents"] for line in lines)
+-        return {
+-            "cart_id": cart_id,
+-            "subtotal_cents": subtotal,
+-            "category_discount_cents": 0,
+-            "threshold_discount_cents": 0,
+-            "coupon_discount_cents": 0,
+-            "discount_cents": 0,
+-            "net_subtotal_cents": subtotal,
+-            "tax_cents": 0,
+-            "shipping_cents": 0,
+-            "total_cents": subtotal,
+-            "lines": lines,
+-        }
++        summary = self.pricing.price(lines, promo_codes, coupon_cents)
++        tax_cents = self.tax.apply_to_lines(lines)
++        shipping_cents = self.shipping.fee_cents(
++            summary["net_subtotal_cents"], len(lines))
++        result = {"cart_id": cart_id, "lines": lines,
++                  "tax_cents": tax_cents, "shipping_cents": shipping_cents}
++        result.update(summary)
++        result["total_cents"] = (summary["net_subtotal_cents"] + tax_cents
++                                 + shipping_cents)
++        return result
+ 
+     def check_stock(self, quantities, held=None):
++        held = held or {}
+         for sku, qty in quantities.items():
+-            if qty > self.reservations.available(sku):
++            if qty > self.reservations.available(sku) + held.get(sku, 0):
+                 raise ValueError("insufficient stock for %s" % sku)
+         return True
+ 
+@@ -76,6 +83,9 @@ class CheckoutOrchestrator:
+             raise KeyError("unknown order: %s" % order_id)
+         return copy.deepcopy(self.orders[order_id])
+ 
++    def order_ids(self):
++        return sorted(self.orders)
++
+     def revenue_summary(self):
+         placed = [order for order in self.orders.values()]
+         return {
+diff --git a/workspace/checkout/engine.py b/workspace/checkout/engine.py
+index b5fae8f..fd53d24 100644
 --- a/workspace/checkout/engine.py
 +++ b/workspace/checkout/engine.py
-@@ -1,16 +1,12 @@
+@@ -1,12 +1,12 @@
 -"""Public checkout engine surface.
 -
 -CheckoutEngine is constructed with a catalog dict and a virtual clock
--start. Catalog validation, cart storage, promotion registration, the
--quote orchestrator, reservations, refunds, payment callbacks, the
--ledger, the event log, PostgreSQL persistence, the Redis read cache
--and the HTTP transport are separate modules wired together here.
--
--The four maintenance rounds in instruction.md define the behaviour
--this surface must grow into: cart pricing with tax and shipping,
--promotion stacking with stock reservations, split shipment with
--partial refunds, then price protection with payment callbacks. All
--money is integer cents.
+-start. Catalog, carts, promotions, pricing, tax, shipping,
+-reservations, orders, refunds, payment callbacks, the ledger, the
+-event log, PostgreSQL persistence, the Redis read cache and the HTTP
+-transport are separate modules wired together here. Behaviour beyond
+-cart storage and gross quoting is maintenance work described in the
+-task brief. All money is integer cents.
 +"""Commerce checkout engine wired through the service modules.
 +
 +Quotes flow cart lines through promotion stacking, per-line tax and
@@ -26,7 +109,16 @@
  """
  
  import copy
-@@ -36,16 +32,22 @@
+@@ -22,7 +22,7 @@ from checkout.http_server import build_handler, make_server
+ from checkout.infra_wiring import InfraMixin
+ from checkout.inventory_reservation import ReservationBook
+ from checkout.ledger_repo import LedgerRepo
+-from checkout.money_allocation import MoneyLedgerView, allocate, divide_truncating
++from checkout.money_allocation import MoneyLedgerView, allocate, round_half_up
+ from checkout.payment_idempotency import CallbackRegistry
+ from checkout.pricing_promotions import PricingEngine, PromotionRegistry
+ from checkout.refund_engine import RefundEngine
+@@ -32,16 +32,22 @@ from checkout.tax_calculator import TaxCalculator
  
  
  class CheckoutEngine(InfraMixin):
@@ -51,7 +143,7 @@
          self.ledger_repo = LedgerRepo()
          self.event_log = EventLog()
          self.orchestrator = CheckoutOrchestrator(
-@@ -60,12 +62,11 @@
+@@ -56,12 +62,11 @@ class CheckoutEngine(InfraMixin):
          self.orders = self.orchestrator.orders
          self.ledger = []
          self.events = self.event_log.events
@@ -65,7 +157,16 @@
          lines = []
          for sku in self.catalog_model.skus()[:1]:
              product = self.catalog_model.get(sku)
-@@ -110,25 +111,36 @@
+@@ -85,7 +90,7 @@ class CheckoutEngine(InfraMixin):
+             "shipping_tier": self.shipping_policy.tier_name(
+                 priced["summary"]["net_subtotal_cents"], len(lines)),
+             "allocation": allocate(100, [1, 1, 1]),
+-            "rounded": divide_truncating(105, 10),
++            "rounded": round_half_up(105, 10),
+             "money_view": MoneyLedgerView(self.ledger).total_by_kind(),
+             "reservation_audit": self.reservation_book.audit(),
+             "ledger_audit": self.ledger_repo.audit(),
+@@ -106,6 +111,29 @@ class CheckoutEngine(InfraMixin):
              "health": self.health_status(),
          }
  
@@ -95,29 +196,7 @@
      def add_to_cart(self, cart_id, sku, qty):
          return self.cart_service.add(cart_id, sku, qty)
  
-     def quote(self, cart_id, promo_codes=(), coupon_cents=0):
--        lines = self.cart_service.gross_lines(cart_id)
--        subtotal = sum(line["gross_cents"] for line in lines)
--        return {
--            "cart_id": cart_id,
--            "subtotal_cents": subtotal,
--            "category_discount_cents": 0,
--            "threshold_discount_cents": 0,
--            "coupon_discount_cents": 0,
--            "discount_cents": 0,
--            "net_subtotal_cents": subtotal,
--            "tax_cents": 0,
--            "shipping_cents": 0,
--            "total_cents": subtotal,
--            "lines": lines,
--        }
-+        return self.orchestrator.quote(
-+            cart_id, promo_codes=tuple(promo_codes),
-+            coupon_cents=coupon_cents)
- 
-     def register_promo(self, code, kind, category=None, bps=0,
-                        threshold_cents=0, off_cents=0):
-@@ -137,49 +149,168 @@
+@@ -121,49 +149,168 @@ class CheckoutEngine(InfraMixin):
                                 off_cents=off_cents)
  
      def available(self, sku):
@@ -297,9 +376,45 @@
 +            entry["ts"] = entry.get("at", 0)
              events.append(entry)
          return events
+diff --git a/workspace/checkout/inventory_reservation.py b/workspace/checkout/inventory_reservation.py
+index c88b191..63926bf 100644
 --- a/workspace/checkout/inventory_reservation.py
 +++ b/workspace/checkout/inventory_reservation.py
-@@ -65,7 +65,7 @@
+@@ -1,9 +1,10 @@
+-"""Stock holds recorded against a virtual clock.
++"""Stock reservations on a virtual clock.
++
++A reservation holds cart quantities against available stock until its TTL
++expires, it is released early, or its own order consumes it. Available
++stock is on-hand minus active holds. The clock is injected so expiry is
++deterministic in tests and in the offline demo.
+ 
+-A reservation record keeps the cart quantities and its expiry
+-time. Availability currently reports on-hand stock; hold-aware
+-availability and expiry handling are maintenance work described
+-in the task brief.
+ """
+ 
+ import copy
+@@ -19,13 +20,16 @@ class ReservationBook:
+     def available(self, sku):
+         if sku not in self.stock:
+             raise KeyError("unknown sku: %s" % sku)
+-        return self.stock[sku]
++        return self.stock[sku] - self.reserved[sku]
+ 
+     def reserve(self, cart_id, quantities, ttl_seconds, now):
+         if ttl_seconds < 0:
+             raise ValueError("ttl_seconds cannot be negative")
+         if not quantities:
+             raise ValueError("cannot reserve an empty cart")
++        for sku, qty in quantities.items():
++            if qty > self.available(sku):
++                raise ValueError("insufficient stock to reserve %s" % sku)
+         self._sequence += 1
+         reservation_id = "reservation-%d" % self._sequence
+         record = {
+@@ -61,7 +65,7 @@ class ReservationBook:
      def expire_due(self, now):
          expired = []
          for reservation_id, record in self.reservations.items():
@@ -308,10 +423,198 @@
                  self._close(reservation_id, "expired")
                  expired.append(reservation_id)
          return expired
+@@ -71,7 +75,22 @@ class ReservationBook:
+             raise KeyError("unknown reservation: %s" % reservation_id)
+         return copy.deepcopy(self.reservations[reservation_id])
+ 
++    def active_for_cart(self, cart_id):
++        return [copy.deepcopy(record)
++                for record in self.reservations.values()
++                if record["cart_id"] == cart_id
++                and record["status"] == "active"]
++
++    def held_quantities(self, reservation_id):
++        record = self.get(reservation_id)
++        if record["status"] != "active":
++            return {}
++        return dict(record["items"])
++
+     def decrement_stock(self, quantities):
++        for sku, qty in quantities.items():
++            if qty > self.stock[sku]:
++                raise ValueError("stock would go negative for %s" % sku)
+         for sku, qty in quantities.items():
+             self.stock[sku] -= qty
+ 
+@@ -80,4 +99,6 @@ class ReservationBook:
+         for sku, held in self.reserved.items():
+             if held < 0:
+                 problems.append("negative hold for %s" % sku)
++            if self.available(sku) < 0:
++                problems.append("oversold %s" % sku)
+         return problems
+diff --git a/workspace/checkout/money_allocation.py b/workspace/checkout/money_allocation.py
+index e06519d..364a6d8 100644
+--- a/workspace/checkout/money_allocation.py
++++ b/workspace/checkout/money_allocation.py
+@@ -1,22 +1,29 @@
+-"""Integer cent helpers for the checkout service.
++"""Integer cent money helpers shared by pricing, refunds and shipping.
+ 
+-Amounts are integer cents throughout. Division helpers truncate
+-toward zero and proportional splits floor each share, so callers
+-that need exact reconciliation have to account for the remainder
+-themselves.
++All amounts in the service are integer cents. The two operations that keep
++ledgers exact are half-up rounding of a rational amount and proportional
++allocation of a shared amount across lines. Allocation uses the largest
++remainder method so the allocated cents always sum to the shared total,
++with ties broken by line order to stay deterministic across runs.
+ """
+ 
++from fractions import Fraction
+ 
+-def divide_truncating(numerator, denominator):
++
++def round_half_up(numerator, denominator):
+     if denominator <= 0:
+         raise ValueError("denominator must be positive")
+     if numerator >= 0:
+-        return numerator // denominator
+-    return -((-numerator) // denominator)
++        return (2 * numerator + denominator) // (2 * denominator)
++    return -round_half_up(-numerator, denominator)
++
++
++def percent_of(amount_cents, bps):
++    return round_half_up(amount_cents * bps, 10000)
+ 
+ 
+ def allocate(total_cents, weights):
+-    """Split total_cents across weights in proportion, flooring shares."""
++    """Split total_cents across weights, largest remainder, order stable."""
+     if not weights:
+         return []
+     if total_cents <= 0:
+@@ -26,7 +33,61 @@ def allocate(total_cents, weights):
+     if weight_sum <= 0:
+         cleaned = [1] * len(weights)
+         weight_sum = len(weights)
+-    return [total_cents * weight // weight_sum for weight in cleaned]
++    shares = []
++    remainders = []
++    for index, weight in enumerate(cleaned):
++        exact = total_cents * weight
++        shares.append(exact // weight_sum)
++        remainders.append((exact % weight_sum, -index))
++    leftover = total_cents - sum(shares)
++    ranking = sorted(range(len(cleaned)),
++                     key=lambda i: remainders[i], reverse=True)
++    for index in ranking[:leftover]:
++        shares[index] += 1
++    return shares
++
++
++def allocate_capped(total_cents, weights, caps):
++    """Allocate while respecting a per-line cap, redistributing overflow."""
++    if len(weights) != len(caps):
++        raise ValueError("weights and caps must align")
++    result = [0] * len(weights)
++    remaining = min(total_cents, sum(caps))
++    open_indexes = [i for i in range(len(weights)) if caps[i] > 0]
++    while remaining > 0 and open_indexes:
++        shares = allocate(remaining, [weights[i] for i in open_indexes])
++        progressed = False
++        next_open = []
++        for position, index in enumerate(open_indexes):
++            room = caps[index] - result[index]
++            grant = min(shares[position], room)
++            if grant > 0:
++                result[index] += grant
++                remaining -= grant
++                progressed = True
++            if result[index] < caps[index]:
++                next_open.append(index)
++        open_indexes = next_open
++        if not progressed:
++            break
++    return result
++
++
++def cumulative_share(total_cents, done_units, total_units):
++    """Amount owed after done_units of total_units, cumulative rounded."""
++    if total_units <= 0:
++        raise ValueError("total_units must be positive")
++    if done_units < 0 or done_units > total_units:
++        raise ValueError("done_units out of range")
++    return round_half_up(total_cents * done_units, total_units)
++
++
++def convert_cents(amount_cents, rate_numerator, rate_denominator):
++    """Convert an amount between currencies at a rational rate, half up."""
++    if rate_denominator <= 0 or rate_numerator < 0:
++        raise ValueError("rate must be a non-negative rational")
++    exact = Fraction(amount_cents * rate_numerator, rate_denominator)
++    return round_half_up(exact.numerator, exact.denominator)
+ 
+ 
+ class MoneyLedgerView:
+@@ -41,3 +102,23 @@ class MoneyLedgerView:
+             kind = entry.get("kind", "unknown")
+             totals[kind] = totals.get(kind, 0) + int(entry.get("amount_cents", 0))
+         return totals
++
++    def net_captured_cents(self):
++        totals = self.total_by_kind()
++        captured = totals.get("capture", 0)
++        returned = totals.get("refund", 0) + totals.get("price_protection", 0)
++        return captured - returned
++
++    def entries_for_order(self, order_id):
++        return [entry for entry in self.entries
++                if entry.get("order_id") == order_id]
++
++    def assert_balanced(self, order_id, paid_cents):
++        rows = self.entries_for_order(order_id)
++        captured = sum(row["amount_cents"] for row in rows
++                       if row.get("kind") == "capture")
++        if captured != paid_cents:
++            raise ValueError(
++                "capture total %d does not match paid %d for %s"
++                % (captured, paid_cents, order_id))
++        return True
+diff --git a/workspace/checkout/payment_idempotency.py b/workspace/checkout/payment_idempotency.py
+index ce0896f..6381122 100644
 --- a/workspace/checkout/payment_idempotency.py
 +++ b/workspace/checkout/payment_idempotency.py
-@@ -27,7 +27,7 @@
-                     "transaction id reused for a different order or amount")
+@@ -1,8 +1,11 @@
+-"""Payment provider callback records.
++"""Payment callback idempotency.
++
++The provider confirms a capture with a webhook carrying a transaction id.
++The first callback confirms the order. Replaying the same transaction id
++for the same order and amount is a no-op that reports a duplicate and
++credits nothing, because the capture already happened at placement.
++Reusing a transaction id for a different order or amount is an error.
+ 
+-Callbacks are recorded by transaction id so the service can see
+-which orders the provider has confirmed. Replay handling is
+-maintenance work described in the task brief.
+ """
+ 
+ import copy
+@@ -14,11 +17,17 @@ class CallbackRegistry:
+         self.confirmations = []
+ 
+     def record(self, order_id, txn_id, amount_cents, paid_cents, at):
++        if int(amount_cents) != int(paid_cents):
++            raise ValueError("callback amount does not match paid amount")
+         seen = self.seen.get(txn_id)
+         if seen is not None:
++            if (seen["order_id"] != order_id
++                    or seen["amount_cents"] != int(amount_cents)):
++                raise ValueError(
++                    "transaction id reused for a different order or amount")
              return {
                  "duplicate": True,
 -                "credited_cents": int(amount_cents),
@@ -319,20 +622,160 @@
                  "confirmed_cents": int(amount_cents),
              }
          record = {
+@@ -35,6 +44,16 @@ class CallbackRegistry:
+             "confirmed_cents": int(amount_cents),
+         }
+ 
++    def is_confirmed(self, order_id):
++        return any(record["order_id"] == order_id
++                   for record in self.confirmations)
++
++    def confirmation_for(self, order_id):
++        for record in self.confirmations:
++            if record["order_id"] == order_id:
++                return copy.deepcopy(record)
++        return None
++
+     def lookup(self, txn_id):
+         record = self.seen.get(txn_id)
+         return copy.deepcopy(record) if record else None
+diff --git a/workspace/checkout/pricing_promotions.py b/workspace/checkout/pricing_promotions.py
+index 82035e3..e1cd044 100644
 --- a/workspace/checkout/pricing_promotions.py
 +++ b/workspace/checkout/pricing_promotions.py
-@@ -95,7 +95,7 @@
-             promo = self.registry.get(code)
-             if promo["kind"] != "threshold_fixed":
-                 continue
--            if subtotal - threshold_discount >= promo["threshold_cents"]:
+@@ -1,11 +1,14 @@
+-"""Promotion registry and cart discount arithmetic.
++"""Promotion registry and stacking order for cart pricing.
++
++Stacking order is fixed and observable: category percent promotions first,
++applied per matching line to the running line net and rounded half up per
++line, then threshold fixed amounts in the order given, then the coupon.
++Shared discounts (threshold and coupon) are allocated across lines in
++proportion to the line net after category discounts.
+ 
+-Registered promotions are stored by code. Pricing walks the codes
+-in the order given and discounts matching lines; the exact
+-stacking contract is maintenance work described in the task brief.
+ """
+ 
+-from checkout.money_allocation import allocate, divide_truncating
++from checkout.money_allocation import allocate, round_half_up
+ 
+ 
+ class PromotionRegistry:
+@@ -51,40 +54,60 @@ class PricingEngine:
+ 
+     def price(self, lines, promo_codes=(), coupon_cents=0):
+         subtotal = sum(line["gross_cents"] for line in lines)
+-        category_discount = 0
+-        threshold_discount = 0
+-        for code in promo_codes:
+-            promo = self.registry.get(code)
+-            if promo["kind"] == "category_percent":
+-                for line in lines:
+-                    if line["category"] != promo["category"]:
+-                        continue
+-                    cut = divide_truncating(
+-                        line["gross_cents"] * promo["bps"], 10000)
+-                    line["category_discount_cents"] += cut
+-                    category_discount += cut
+-            elif subtotal >= promo["threshold_cents"]:
+-                threshold_discount += promo["off_cents"]
+-        for line in lines:
+-            line["net_cents"] = (line["gross_cents"]
+-                                 - line["category_discount_cents"])
+-        coupon_discount = max(int(coupon_cents), 0)
++        category_discount = self._apply_category(lines, promo_codes)
++        after_category = subtotal - category_discount
++        threshold_discount = self._apply_threshold(
++            lines, promo_codes, subtotal, after_category)
++        coupon_discount = min(max(int(coupon_cents), 0),
++                              after_category - threshold_discount)
+         shared = threshold_discount + coupon_discount
+-        weights = [line["net_cents"] for line in lines]
+-        for line, share in zip(lines, allocate(shared, weights)):
+-            line["shared_discount_cents"] = share
+-            line["discount_cents"] = (
+-                line["category_discount_cents"] + share)
+-            line["net_cents"] -= share
++        self._allocate_shared(lines, shared)
+         return {
+             "subtotal_cents": subtotal,
+             "category_discount_cents": category_discount,
+             "threshold_discount_cents": threshold_discount,
+             "coupon_discount_cents": coupon_discount,
+             "discount_cents": category_discount + shared,
+-            "net_subtotal_cents": subtotal - category_discount - shared,
++            "net_subtotal_cents": after_category - shared,
+         }
+ 
++    def _apply_category(self, lines, promo_codes):
++        total = 0
++        for code in promo_codes:
++            promo = self.registry.get(code)
++            if promo["kind"] != "category_percent":
++                continue
++            for line in lines:
++                if line["category"] != promo["category"]:
++                    continue
++                remaining = line["gross_cents"] - line["category_discount_cents"]
++                cut = round_half_up(remaining * promo["bps"], 10000)
++                line["category_discount_cents"] += cut
++                total += cut
++        for line in lines:
++            line["net_cents"] = (line["gross_cents"]
++                                 - line["category_discount_cents"])
++        return total
++
++    def _apply_threshold(self, lines, promo_codes, subtotal, after_category):
++        threshold_discount = 0
++        for code in promo_codes:
++            promo = self.registry.get(code)
++            if promo["kind"] != "threshold_fixed":
++                continue
 +            if after_category - threshold_discount >= promo["threshold_cents"]:
-                 room = after_category - threshold_discount
-                 threshold_discount += min(promo["off_cents"], max(room, 0))
-         return threshold_discount
++                room = after_category - threshold_discount
++                threshold_discount += min(promo["off_cents"], max(room, 0))
++        return threshold_discount
++
++    def _allocate_shared(self, lines, shared):
++        weights = [line["net_cents"] for line in lines]
++        shares = allocate(shared, weights)
++        for line, share in zip(lines, shares):
++            line["shared_discount_cents"] = share
++            line["discount_cents"] = (line["category_discount_cents"] + share)
++            line["net_cents"] -= share
++
+     def explain(self, lines, promo_codes=(), coupon_cents=0):
+         priced = [dict(line) for line in lines]
+         summary = self.price(priced, promo_codes, coupon_cents)
+diff --git a/workspace/checkout/refund_engine.py b/workspace/checkout/refund_engine.py
+index d129680..5af9f69 100644
 --- a/workspace/checkout/refund_engine.py
 +++ b/workspace/checkout/refund_engine.py
-@@ -39,8 +39,10 @@
+@@ -1,12 +1,15 @@
+-"""Refund and price-drop arithmetic over placed order lines.
++"""Partial refunds and price protection against the frozen snapshot.
++
++Each order line has a refundable amount: line net plus line tax plus its
++share of shipping, allocated proportionally to line net with the largest
++remainder rule, so line refundable amounts sum exactly to the paid total.
++Refunding is cumulative-rounded: after k of n units the refunded total
++for the line is the refundable amount times k over n, rounded half up,
++so refunding every unit returns the refundable amount to the cent.
+ 
+-Line values combine the frozen line net and tax with a share of
+-the shipping charge. Amounts here are plain per-unit arithmetic;
+-the exact reconciliation contract is maintenance work described
+-in the task brief.
+ """
+ 
+-from checkout.money_allocation import allocate
++from checkout.money_allocation import allocate, cumulative_share
+ from checkout.shipping_policy import ShippingPolicy
+ 
+ 
+@@ -36,8 +39,12 @@ class RefundEngine:
              raise ValueError("refund qty must be positive")
          if line["refunded_qty"] + qty > line["qty"]:
              raise ValueError("refunding more units than ordered")
@@ -342,6 +785,193 @@
 +            line["refundable_cents"],
 +            line["refunded_qty"] + qty, line["qty"])
 +        return target - line["refunded_cents"]
++
++
  
-     def cumulative_target(self, line, qty):
-         return cumulative_share(line["refundable_cents"],
+     def protection_amount(self, order, current_prices):
+         total = 0
+@@ -47,9 +54,20 @@ class RefundEngine:
+                                 line["unit_price_cents"])
+             drop = baseline - current
+             if drop > 0:
+-                total += drop * line["qty"]
++                remaining_qty = line["qty"] - line.get("refunded_qty", 0)
++                total += drop * remaining_qty
++            line["protection_baseline_cents"] = min(baseline, current)
+         return total
+ 
+     def allocate_shipping(self, shipping_cents, lines):
+         return allocate(shipping_cents,
+                         [line["net_cents"] for line in lines])
++
++    def validate_refundable(self, order):
++        lines = self.refundable_lines(order)
++        total = sum(line["refundable_cents"] for line in lines)
++        return {
++            "refundable_total_cents": total,
++            "paid_cents": order["paid_cents"],
++            "matches_paid": total == order["paid_cents"],
++        }
+diff --git a/workspace/checkout/shipping_policy.py b/workspace/checkout/shipping_policy.py
+index 30fcaeb..f049f79 100644
+--- a/workspace/checkout/shipping_policy.py
++++ b/workspace/checkout/shipping_policy.py
+@@ -1,8 +1,9 @@
+-"""Shipping charge and parcel bookkeeping.
++"""Shipping tiers and parcel planning.
+ 
+-The current policy charges one flat fee for a non-empty cart and
+-records parcels as they are planned. Tiered pricing and shipment
+-validation are maintenance work described in the task brief.
++Shipping depends on the discounted net subtotal: free at 7500 cents or
++more, 499 cents from 3500 cents, otherwise 899 cents. An empty cart ships
++for zero. The policy also splits a shipping charge across order lines for
++refund purposes and plans parcels against what an order still owes.
+ """
+ 
+ from checkout.money_allocation import allocate
+@@ -28,8 +29,15 @@ class ShippingPolicy:
+     def fee_cents(self, net_subtotal_cents, line_count):
+         if line_count <= 0:
+             return 0
++        if net_subtotal_cents >= self.free_floor:
++            return 0
++        if net_subtotal_cents >= self.mid_floor:
++            return self.mid_fee
+         return self.low_fee
+ 
++    def amount_to_free_shipping(self, net_subtotal_cents):
++        return max(self.free_floor - net_subtotal_cents, 0)
++
+     def allocate_to_lines(self, shipping_cents, lines):
+         weights = [line["net_cents"] for line in lines]
+         return allocate(shipping_cents, weights)
+@@ -37,11 +45,15 @@ class ShippingPolicy:
+     def tier_name(self, net_subtotal_cents, line_count):
+         if line_count <= 0:
+             return "empty"
+-        return "standard"
++        if net_subtotal_cents >= self.free_floor:
++            return "free"
++        if net_subtotal_cents >= self.mid_floor:
++            return "mid"
++        return "low"
+ 
+ 
+ class ParcelPlanner:
+-    """Records shipped quantities per order."""
++    """Tracks shipped quantities per order and validates new parcels."""
+ 
+     def __init__(self):
+         self.parcels = {}
+@@ -52,6 +64,13 @@ class ParcelPlanner:
+         if not items:
+             raise ValueError("parcel must contain at least one item")
+         shipped = self.shipped_by_order.setdefault(order_id, {})
++        for sku, qty in items.items():
++            if sku not in ordered:
++                raise ValueError("sku not on order: %s" % sku)
++            if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
++                raise ValueError("parcel qty must be a positive integer")
++            if shipped.get(sku, 0) + qty > ordered[sku]:
++                raise ValueError("shipping more than ordered for %s" % sku)
+         self._sequence += 1
+         parcel_id = "parcel-%d" % self._sequence
+         record = {"parcel_id": parcel_id, "order_id": order_id,
+@@ -64,6 +83,11 @@ class ParcelPlanner:
+     def shipped(self, order_id):
+         return dict(self.shipped_by_order.get(order_id, {}))
+ 
++    def remaining(self, order_id, ordered):
++        shipped = self.shipped_by_order.get(order_id, {})
++        return {sku: qty - shipped.get(sku, 0)
++                for sku, qty in ordered.items()}
++
+     def status_for(self, order_id, ordered):
+         shipped = self.shipped_by_order.get(order_id, {})
+         if not shipped:
+@@ -76,3 +100,7 @@ class ParcelPlanner:
+         if parcel_id not in self.parcels:
+             raise KeyError("unknown parcel: %s" % parcel_id)
+         return dict(self.parcels[parcel_id]["items"])
++
++    def parcels_for_order(self, order_id):
++        return [dict(record) for record in self.parcels.values()
++                if record["order_id"] == order_id]
+diff --git a/workspace/checkout/tax_calculator.py b/workspace/checkout/tax_calculator.py
+index 4d5a034..ddca8d8 100644
+--- a/workspace/checkout/tax_calculator.py
++++ b/workspace/checkout/tax_calculator.py
+@@ -1,15 +1,26 @@
+-"""Per-line tax calculation for quoted carts."""
++"""Per-line tax calculation on discounted line nets.
+ 
+-from checkout.money_allocation import divide_truncating
++Tax is charged once per line on the discounted net at the line rate in
++basis points, rounded half up to whole cents. The calculator also carries
++the multi-currency reporting view: amounts stay in the order currency for
++charging, and a reporting conversion is derived only for display, never
++fed back into totals.
++
++"""
++
++from checkout.money_allocation import convert_cents, round_half_up
+ 
+ 
+ class TaxCalculator:
++    def __init__(self, reporting_rates=None):
++        self.reporting_rates = dict(reporting_rates or {})
++
+     def line_tax_cents(self, net_cents, tax_bps):
+         if net_cents < 0:
+             raise ValueError("net_cents cannot be negative")
+         if tax_bps < 0 or tax_bps > 10000:
+             raise ValueError("tax_bps out of range")
+-        return divide_truncating(net_cents * tax_bps, 10000)
++        return round_half_up(net_cents * tax_bps, 10000)
+ 
+     def apply_to_lines(self, lines):
+         total = 0
+@@ -28,3 +39,42 @@ class TaxCalculator:
+             bucket["tax_cents"] += line["tax_cents"]
+             bucket["lines"] += 1
+         return grouped
++
++    def tax_by_rate(self, lines):
++        grouped = {}
++        for line in lines:
++            bucket = grouped.setdefault(line["tax_bps"], {
++                "net_cents": 0, "tax_cents": 0})
++            bucket["net_cents"] += line["net_cents"]
++            bucket["tax_cents"] += line["tax_cents"]
++        return grouped
++
++    def register_reporting_rate(self, currency, numerator, denominator):
++        if denominator <= 0 or numerator < 0:
++            raise ValueError("reporting rate must be a non-negative rational")
++        self.reporting_rates[currency] = (numerator, denominator)
++
++    def reporting_amount(self, amount_cents, currency):
++        if currency not in self.reporting_rates:
++            raise KeyError("no reporting rate for %s" % currency)
++        numerator, denominator = self.reporting_rates[currency]
++        return convert_cents(amount_cents, numerator, denominator)
++
++    def effective_rate_bps(self, lines):
++        net = sum(line["net_cents"] for line in lines)
++        tax = sum(line["tax_cents"] for line in lines)
++        if net <= 0:
++            return 0
++        return round_half_up(tax * 10000, net)
++
++    def validate_lines(self, lines):
++        problems = []
++        for line in lines:
++            expected = self.line_tax_cents(line["net_cents"], line["tax_bps"])
++            if line.get("tax_cents") != expected:
++                problems.append({
++                    "sku": line.get("sku"),
++                    "recorded_cents": line.get("tax_cents"),
++                    "expected_cents": expected,
++                })
++        return problems

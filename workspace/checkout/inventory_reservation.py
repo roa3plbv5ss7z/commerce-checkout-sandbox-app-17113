@@ -1,10 +1,9 @@
-"""Stock reservations on a virtual clock.
+"""Stock holds recorded against a virtual clock.
 
-A reservation holds cart quantities against available stock until its TTL
-expires, it is released early, or its own order consumes it. Available
-stock is on-hand minus active holds. The clock is injected so expiry is
-deterministic in tests and in the offline demo.
-
+A reservation record keeps the cart quantities and its expiry
+time. Availability currently reports on-hand stock; hold-aware
+availability and expiry handling are maintenance work described
+in the task brief.
 """
 
 import copy
@@ -20,16 +19,13 @@ class ReservationBook:
     def available(self, sku):
         if sku not in self.stock:
             raise KeyError("unknown sku: %s" % sku)
-        return self.stock[sku] - self.reserved[sku]
+        return self.stock[sku]
 
     def reserve(self, cart_id, quantities, ttl_seconds, now):
         if ttl_seconds < 0:
             raise ValueError("ttl_seconds cannot be negative")
         if not quantities:
             raise ValueError("cannot reserve an empty cart")
-        for sku, qty in quantities.items():
-            if qty > self.available(sku):
-                raise ValueError("insufficient stock to reserve %s" % sku)
         self._sequence += 1
         reservation_id = "reservation-%d" % self._sequence
         record = {
@@ -75,22 +71,7 @@ class ReservationBook:
             raise KeyError("unknown reservation: %s" % reservation_id)
         return copy.deepcopy(self.reservations[reservation_id])
 
-    def active_for_cart(self, cart_id):
-        return [copy.deepcopy(record)
-                for record in self.reservations.values()
-                if record["cart_id"] == cart_id
-                and record["status"] == "active"]
-
-    def held_quantities(self, reservation_id):
-        record = self.get(reservation_id)
-        if record["status"] != "active":
-            return {}
-        return dict(record["items"])
-
     def decrement_stock(self, quantities):
-        for sku, qty in quantities.items():
-            if qty > self.stock[sku]:
-                raise ValueError("stock would go negative for %s" % sku)
         for sku, qty in quantities.items():
             self.stock[sku] -= qty
 
@@ -99,6 +80,4 @@ class ReservationBook:
         for sku, held in self.reserved.items():
             if held < 0:
                 problems.append("negative hold for %s" % sku)
-            if self.available(sku) < 0:
-                problems.append("oversold %s" % sku)
         return problems

@@ -112,7 +112,6 @@
     "contextlib",
     "copy",
     "dataclasses",
-    "fractions",
     "hashlib",
     "http",
     "json",

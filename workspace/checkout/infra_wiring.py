@@ -1,12 +1,12 @@
-"""Shared infrastructure wiring for every engine implementation.
+"""Shared infrastructure wiring for the checkout engine.
 
-The reference engine, the alternate engine and the starting engine all
-carry the same persistence and transport surface through this mixin:
+The engine carries its persistence and transport surface through
+this mixin:
 PostgreSQL writes through pg8000 when PGHOST is set, Redis snapshot
 writes through redis-py when REDIS_HOST is set, a CheckoutApi bound to
 the engine itself, and a ThreadingHTTPServer factory that serves that
-same engine over TCP. Keeping the wiring in one place means a business
-logic rewrite cannot silently drop the live behaviour.
+same engine over TCP. Keeping the wiring in one place means business
+logic changes cannot silently drop the live behaviour.
 """
 
 import copy
