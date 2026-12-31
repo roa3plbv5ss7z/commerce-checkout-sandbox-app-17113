@@ -1,0 +1,522 @@
+diff --git a/workspace/checkout/event_log.py b/workspace/checkout/event_log.py
+index a27a436..bdecea2 100644
+--- a/workspace/checkout/event_log.py
++++ b/workspace/checkout/event_log.py
+@@ -10,7 +10,18 @@ class EventLog:
+         self._sequence = 0
+ 
+     def append(self, kind, at, order_id=None, amount_cents=0, key=None):
+-        raise NotImplementedError("not implemented")
++        self._sequence += 1
++        event = {
++            "seq": self._sequence,
++            "at": int(at),
++            "ts": int(at),
++            "kind": kind,
++            "order_id": order_id,
++            "amount_cents": int(amount_cents),
++            "key": key,
++        }
++        self.events.append(event)
++        return copy.deepcopy(event)
+ 
+     def all(self):
+         return copy.deepcopy(self.events)
+diff --git a/workspace/checkout/inventory_reservation.py b/workspace/checkout/inventory_reservation.py
+index e4d4434..dfc0451 100644
+--- a/workspace/checkout/inventory_reservation.py
++++ b/workspace/checkout/inventory_reservation.py
+@@ -13,22 +13,64 @@ class ReservationBook:
+     def available(self, sku):
+         if sku not in self.stock:
+             raise KeyError("unknown sku: %s" % sku)
+-        return self.stock[sku]
++        return self.stock[sku] - self.reserved.get(sku, 0)
+ 
+     def reserve(self, cart_id, quantities, ttl_seconds, now):
+-        raise NotImplementedError("not implemented")
++        if not quantities:
++            raise ValueError("cannot reserve empty quantities")
++        if not isinstance(ttl_seconds, int) or isinstance(ttl_seconds, bool) or ttl_seconds <= 0:
++            raise ValueError("ttl_seconds must be a positive integer")
++        items = {}
++        for sku, qty in quantities.items():
++            if sku not in self.stock:
++                raise KeyError("unknown sku: %s" % sku)
++            if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
++                raise ValueError("quantity must be a positive integer")
++            if qty > self.available(sku):
++                raise ValueError("insufficient stock for %s" % sku)
++            items[sku] = qty
++
++        self._sequence += 1
++        reservation_id = "res-%d" % self._sequence
++        for sku, qty in items.items():
++            self.reserved[sku] = self.reserved.get(sku, 0) + qty
++
++        record = {
++            "reservation_id": reservation_id,
++            "cart_id": cart_id,
++            "items": dict(items),
++            "created_at": int(now),
++            "expires_at": int(now) + int(ttl_seconds),
++            "status": "active",
++        }
++        self.reservations[reservation_id] = record
++        return copy.deepcopy(record)
+ 
+     def _close(self, reservation_id, status):
+-        raise NotImplementedError("not implemented")
++        if reservation_id not in self.reservations:
++            raise KeyError("unknown reservation: %s" % reservation_id)
++        record = self.reservations[reservation_id]
++        if record["status"] != "active":
++            if status == "consumed":
++                raise ValueError("reservation %s is %s" % (reservation_id, record["status"]))
++            return copy.deepcopy(record)
++        for sku, qty in record["items"].items():
++            self.reserved[sku] -= qty
++        record["status"] = status
++        return copy.deepcopy(record)
+ 
+     def release(self, reservation_id):
+-        raise NotImplementedError("not implemented")
++        return self._close(reservation_id, "released")
+ 
+     def consume(self, reservation_id):
+-        raise NotImplementedError("not implemented")
++        return self._close(reservation_id, "consumed")
+ 
+     def expire_due(self, now):
+-        raise NotImplementedError("not implemented")
++        expired = []
++        for reservation_id, record in list(self.reservations.items()):
++            if record["status"] == "active" and record["expires_at"] <= now:
++                expired.append(self._close(reservation_id, "expired"))
++        return expired
+ 
+     def get(self, reservation_id):
+         if reservation_id not in self.reservations:
+@@ -36,11 +78,21 @@ class ReservationBook:
+         return copy.deepcopy(self.reservations[reservation_id])
+ 
+     def decrement_stock(self, quantities):
+-        raise NotImplementedError("not implemented")
++        for sku, qty in quantities.items():
++            if sku not in self.stock:
++                raise KeyError("unknown sku: %s" % sku)
++            if not isinstance(qty, int) or isinstance(qty, bool) or qty < 0:
++                raise ValueError("invalid quantity for %s" % sku)
++            if qty > self.available(sku):
++                raise ValueError("insufficient available stock for %s" % sku)
++        for sku, qty in quantities.items():
++            self.stock[sku] -= qty
+ 
+     def audit(self):
+         problems = []
+         for sku, held in self.reserved.items():
+             if held < 0:
+                 problems.append("negative hold for %s" % sku)
++            if held > self.stock.get(sku, 0):
++                problems.append("over-reserved stock for %s" % sku)
+         return problems
+diff --git a/workspace/checkout/money_allocation.py b/workspace/checkout/money_allocation.py
+index bd014ed..1c1e360 100644
+--- a/workspace/checkout/money_allocation.py
++++ b/workspace/checkout/money_allocation.py
+@@ -1,6 +1,14 @@
+ """Integer cent helpers for the checkout service."""
+ 
+ 
++def round_half_up(numerator, denominator):
++    if denominator <= 0:
++        raise ValueError("denominator must be positive")
++    if numerator >= 0:
++        return (2 * numerator + denominator) // (2 * denominator)
++    return -((2 * (-numerator) + denominator) // (2 * denominator))
++
++
+ def divide_truncating(numerator, denominator):
+     if denominator <= 0:
+         raise ValueError("denominator must be positive")
+@@ -10,17 +18,26 @@ def divide_truncating(numerator, denominator):
+ 
+ 
+ def allocate(total_cents, weights):
+-    """Split total_cents across weights in proportion, flooring shares."""
++    """Split total_cents across weights in proportion using largest remainder (ties broken by order)."""
+     if not weights:
+         return []
++    total_cents = int(total_cents)
+     if total_cents <= 0:
+         return [0] * len(weights)
+     cleaned = [max(int(weight), 0) for weight in weights]
+     weight_sum = sum(cleaned)
+     if weight_sum <= 0:
+-        cleaned = [1] * len(weights)
+-        weight_sum = len(weights)
+-    return [total_cents * weight // weight_sum for weight in cleaned]
++        return [0] * len(weights)
++    floors = [total_cents * weight // weight_sum for weight in cleaned]
++    remainder_to_give = total_cents - sum(floors)
++    if remainder_to_give > 0:
++        ranked = sorted(
++            range(len(cleaned)),
++            key=lambda idx: (-(total_cents * cleaned[idx] % weight_sum), idx),
++        )
++        for idx in ranked[:remainder_to_give]:
++            floors[idx] += 1
++    return floors
+ 
+ 
+ class MoneyLedgerView:
+diff --git a/workspace/checkout/pricing_promotions.py b/workspace/checkout/pricing_promotions.py
+index 9aa139c..36f5db6 100644
+--- a/workspace/checkout/pricing_promotions.py
++++ b/workspace/checkout/pricing_promotions.py
+@@ -1,6 +1,30 @@
+ """Promotion registry and cart discount arithmetic."""
+ 
+ 
++def _round_half_up_div(numerator, denominator):
++    return (numerator * 2 + denominator) // (2 * denominator)
++
++
++def _allocate_largest_remainder(total_cents, weights):
++    n = len(weights)
++    if n == 0 or total_cents <= 0:
++        return [0] * n
++    weight_sum = sum(weights)
++    if weight_sum <= 0:
++        return [0] * n
++    floors = []
++    remainders = []
++    for idx, w in enumerate(weights):
++        num = total_cents * w
++        floors.append(num // weight_sum)
++        remainders.append((num % weight_sum, -idx))
++    rem_cents = total_cents - sum(floors)
++    order = sorted(range(n), key=lambda i: remainders[i], reverse=True)
++    for i in order[:rem_cents]:
++        floors[i] += 1
++    return floors
++
++
+ class PromotionRegistry:
+     def __init__(self):
+         self.promos = {}
+@@ -43,7 +67,90 @@ class PricingEngine:
+         self.registry = registry
+ 
+     def price(self, lines, promo_codes=(), coupon_cents=0):
+-        raise NotImplementedError("not implemented")
++        if coupon_cents < 0 or not isinstance(coupon_cents, int) or isinstance(coupon_cents, bool):
++            raise ValueError("coupon_cents must be a non-negative integer")
++
++        resolved_promos = [self.registry.get(code) for code in (promo_codes or ())]
++        cat_promos = [p for p in resolved_promos if p["kind"] == "category_percent"]
++        thresh_promos = [p for p in resolved_promos if p["kind"] == "threshold_fixed"]
++
++        priced_lines = []
++        subtotal_cents = 0
++        category_discount_cents = 0
++
++        for line in lines:
++            qty = int(line["qty"])
++            unit_price = int(line.get("unit_price_cents", line.get("price_cents", 0)))
++            gross = unit_price * qty
++            running_net = gross
++            for promo in cat_promos:
++                if promo["category"] == line["category"] and running_net > 0:
++                    cut = _round_half_up_div(running_net * promo["bps"], 10000)
++                    if cut > running_net:
++                        cut = running_net
++                    running_net -= cut
++            cat_disc = gross - running_net
++            subtotal_cents += gross
++            category_discount_cents += cat_disc
++            priced_lines.append({
++                "sku": line["sku"],
++                "qty": qty,
++                "category": line["category"],
++                "tax_bps": int(line["tax_bps"]),
++                "unit_price_cents": unit_price,
++                "gross_cents": gross,
++                "category_discount_cents": cat_disc,
++                "_after_cat_cents": running_net,
++            })
++
++        running_subtotal = subtotal_cents - category_discount_cents
++        threshold_discount_cents = 0
++        for promo in thresh_promos:
++            if running_subtotal >= promo["threshold_cents"] and running_subtotal > 0:
++                cut = min(promo["off_cents"], running_subtotal)
++                threshold_discount_cents += cut
++                running_subtotal -= cut
++
++        coupon_discount_cents = min(int(coupon_cents), running_subtotal)
++        running_subtotal -= coupon_discount_cents
++
++        total_shared_discount = threshold_discount_cents + coupon_discount_cents
++        weights = [pl["_after_cat_cents"] for pl in priced_lines]
++        shared_allocs = _allocate_largest_remainder(total_shared_discount, weights)
++
++        out_lines = []
++        for pl, shared_disc in zip(priced_lines, shared_allocs):
++            cat_disc = pl["category_discount_cents"]
++            disc = cat_disc + shared_disc
++            net_cents = pl["gross_cents"] - disc
++            out_lines.append({
++                "sku": pl["sku"],
++                "qty": pl["qty"],
++                "category": pl["category"],
++                "tax_bps": pl["tax_bps"],
++                "unit_price_cents": pl["unit_price_cents"],
++                "gross_cents": pl["gross_cents"],
++                "category_discount_cents": cat_disc,
++                "shared_discount_cents": shared_disc,
++                "discount_cents": disc,
++                "net_cents": net_cents,
++            })
++
++        discount_cents = category_discount_cents + total_shared_discount
++        net_subtotal_cents = subtotal_cents - discount_cents
++
++        return {
++            "lines": out_lines,
++            "subtotal_cents": subtotal_cents,
++            "category_discount_cents": category_discount_cents,
++            "threshold_discount_cents": threshold_discount_cents,
++            "coupon_discount_cents": coupon_discount_cents,
++            "discount_cents": discount_cents,
++            "net_subtotal_cents": net_subtotal_cents,
++        }
+ 
+     def explain(self, lines, promo_codes=(), coupon_cents=0):
+-        raise NotImplementedError("not implemented")
++        result = self.price(lines, promo_codes=promo_codes, coupon_cents=coupon_cents)
++        result["promo_codes"] = list(promo_codes or ())
++        result["coupon_cents"] = int(coupon_cents)
++        return result
+diff --git a/workspace/checkout/refund_engine.py b/workspace/checkout/refund_engine.py
+index 6d0a36b..8a0dcdd 100644
+--- a/workspace/checkout/refund_engine.py
++++ b/workspace/checkout/refund_engine.py
+@@ -1,5 +1,7 @@
+ """Refund and price-drop arithmetic over placed order lines."""
+ 
++import copy
++
+ from checkout.shipping_policy import ShippingPolicy
+ 
+ 
+@@ -7,14 +9,97 @@ class RefundEngine:
+     def __init__(self, shipping_policy=None):
+         self.shipping_policy = shipping_policy or ShippingPolicy()
+ 
++    @staticmethod
++    def _round_half_up(numerator, denominator):
++        if denominator <= 0:
++            raise ValueError("denominator must be positive")
++        if numerator >= 0:
++            return (2 * numerator + denominator) // (2 * denominator)
++        return -((2 * (-numerator) + denominator) // (2 * denominator))
++
++    def allocate_shipping(self, shipping_cents, lines):
++        shipping_cents = int(shipping_cents)
++        if shipping_cents < 0:
++            raise ValueError("shipping_cents cannot be negative")
++        count = len(lines)
++        if count == 0:
++            return []
++        if shipping_cents == 0:
++            return [0] * count
++
++        weights = [
++            int(line.get("net_cents", 0)) if isinstance(line, dict)
++            else int(line)
++            for line in lines
++        ]
++        total_weight = sum(weights)
++        if total_weight <= 0:
++            weights = [1] * count
++            total_weight = count
++
++        floors = [(shipping_cents * weight) // total_weight
++                  for weight in weights]
++        remainders = [(shipping_cents * weight) % total_weight
++                      for weight in weights]
++        leftover = shipping_cents - sum(floors)
++        ranked = sorted(range(count),
++                        key=lambda idx: (-remainders[idx], idx))
++        for idx in ranked[:leftover]:
++            floors[idx] += 1
++        return floors
++
+     def refundable_lines(self, order):
+-        raise NotImplementedError("not implemented")
++        raw_lines = order.get("lines", [])
++        shipping_cents = int(order.get("shipping_cents", 0))
++        shares = self.allocate_shipping(shipping_cents, raw_lines)
++        result = []
++        for line, share in zip(raw_lines, shares):
++            entry = copy.deepcopy(line)
++            entry["shipping_share_cents"] = int(share)
++            entry["refundable_cents"] = (
++                int(entry["net_cents"])
++                + int(entry["tax_cents"])
++                + int(share)
++            )
++            entry.setdefault("refunded_qty", 0)
++            entry.setdefault("refunded_cents", 0)
++            result.append(entry)
++        return result
+ 
+     def refund_amount(self, line, qty):
+-        raise NotImplementedError("not implemented")
++        if isinstance(qty, bool) or not isinstance(qty, int) or qty <= 0:
++            raise ValueError("refund qty must be a positive integer")
++        ordered_qty = int(line["qty"])
++        if ordered_qty <= 0:
++            raise ValueError("ordered line qty must be positive")
++        refunded_qty = int(line.get("refunded_qty", 0))
++        new_refunded_qty = refunded_qty + qty
++        if new_refunded_qty > ordered_qty:
++            raise ValueError("cannot refund more units than ordered")
+ 
+-    def protection_amount(self, order, current_prices):
+-        raise NotImplementedError("not implemented")
++        if "refundable_cents" in line:
++            refundable_cents = int(line["refundable_cents"])
++        else:
++            shipping_share = int(
++                line.get("shipping_share_cents",
++                         line.get("shipping_cents", 0))
++            )
++            refundable_cents = (
++                int(line["net_cents"])
++                + int(line["tax_cents"])
++                + shipping_share
++            )
+ 
+-    def allocate_shipping(self, shipping_cents, lines):
++        if "refunded_cents" in line and refunded_qty > 0:
++            prev_cumulative = int(line["refunded_cents"])
++        else:
++            prev_cumulative = self._round_half_up(
++                refundable_cents * refunded_qty, ordered_qty
++            )
++        new_cumulative = self._round_half_up(
++            refundable_cents * new_refunded_qty, ordered_qty
++        )
++        return new_cumulative - prev_cumulative
++
++    def protection_amount(self, order, current_prices):
+         raise NotImplementedError("not implemented")
+diff --git a/workspace/checkout/shipping_policy.py b/workspace/checkout/shipping_policy.py
+index f51a745..25b0482 100644
+--- a/workspace/checkout/shipping_policy.py
++++ b/workspace/checkout/shipping_policy.py
+@@ -1,15 +1,52 @@
+ """Shipping charge and parcel bookkeeping."""
+ 
+ 
++def _allocate_largest_remainder(total_cents, weights):
++    if total_cents <= 0 or not weights:
++        return [0] * len(weights)
++    weight_sum = sum(weights)
++    if weight_sum <= 0:
++        base, rem = divmod(total_cents, len(weights))
++        return [base + (1 if idx < rem else 0) for idx in range(len(weights))]
++    shares = []
++    remainders = []
++    for idx, weight in enumerate(weights):
++        numerator = total_cents * weight
++        base, rem = divmod(numerator, weight_sum)
++        shares.append(base)
++        remainders.append((rem, -idx, idx))
++    leftover = total_cents - sum(shares)
++    remainders.sort(reverse=True)
++    for k in range(leftover):
++        _, _, idx = remainders[k]
++        shares[idx] += 1
++    return shares
++
++
+ class ShippingPolicy:
+-    def fee_cents(self, net_subtotal_cents, line_count):
+-        raise NotImplementedError("not implemented")
++    def fee_cents(self, net_subtotal_cents, line_count=None):
++        if line_count is not None and line_count <= 0:
++            return 0
++        if net_subtotal_cents >= 7500:
++            return 0
++        if net_subtotal_cents >= 3500:
++            return 499
++        return 899
+ 
+     def allocate_to_lines(self, shipping_cents, lines):
+-        raise NotImplementedError("not implemented")
++        if not lines:
++            return []
++        weights = [max(int(line.get("net_cents", 0)), 0) for line in lines]
++        return _allocate_largest_remainder(int(shipping_cents), weights)
+ 
+-    def tier_name(self, net_subtotal_cents, line_count):
+-        raise NotImplementedError("not implemented")
++    def tier_name(self, net_subtotal_cents, line_count=None):
++        if line_count is not None and line_count <= 0:
++            return "empty"
++        if net_subtotal_cents >= 7500:
++            return "free"
++        if net_subtotal_cents >= 3500:
++            return "reduced"
++        return "standard"
+ 
+ 
+ class ParcelPlanner:
+@@ -21,13 +58,42 @@ class ParcelPlanner:
+         self._sequence = 0
+ 
+     def plan(self, order_id, ordered, items):
+-        raise NotImplementedError("not implemented")
++        if not items:
++            raise ValueError("parcel items cannot be empty")
++        shipped_so_far = self.shipped_by_order.get(order_id, {})
++        cleaned = {}
++        for sku, qty in items.items():
++            if sku not in ordered:
++                raise ValueError("unknown sku for order: %s" % sku)
++            if not isinstance(qty, int) or isinstance(qty, bool) or qty <= 0:
++                raise ValueError("invalid ship quantity for %s" % sku)
++            if shipped_so_far.get(sku, 0) + qty > ordered[sku]:
++                raise ValueError("cannot ship more than ordered for %s" % sku)
++            cleaned[sku] = cleaned.get(sku, 0) + qty
++        self._sequence += 1
++        parcel_id = "parcel-%d" % self._sequence
++        self.parcels[parcel_id] = {
++            "parcel_id": parcel_id,
++            "order_id": order_id,
++            "items": dict(cleaned),
++        }
++        updated = dict(shipped_so_far)
++        for sku, qty in cleaned.items():
++            updated[sku] = updated.get(sku, 0) + qty
++        self.shipped_by_order[order_id] = updated
++        return parcel_id
+ 
+     def shipped(self, order_id):
+         return dict(self.shipped_by_order.get(order_id, {}))
+ 
+     def status_for(self, order_id, ordered):
+-        raise NotImplementedError("not implemented")
++        shipped_so_far = self.shipped_by_order.get(order_id, {})
++        total_shipped = sum(shipped_so_far.values())
++        if total_shipped == 0:
++            return "placed"
++        if all(shipped_so_far.get(sku, 0) >= qty for sku, qty in ordered.items()):
++            return "shipped"
++        return "partially_shipped"
+ 
+     def parcel_items(self, parcel_id):
+         if parcel_id not in self.parcels:

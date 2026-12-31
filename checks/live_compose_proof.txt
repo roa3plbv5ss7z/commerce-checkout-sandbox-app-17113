@@ -1,9 +1,9 @@
-# Live Docker Verification Proof (#17113 V3.0.0)
+# Live Docker Verification Proof
 
 - Static AST Reachability: {'pkg': 'checkout', 'entries': ['engine'], 'total_modules': 19, 'reachable_count': 19, 'orphans': []}
 - Exact Duplicate Code/SQL Files: 0
 - Compose Services: ['db', 'cache', 'api', 'solve', 'verify'] (valid=True, drivers_match=True)
-- Patch Divergence (`reference.patch` vs `alt_impl.patch`): SequenceMatcher = 0.054
+- Patch Divergence (`reference.patch` vs `alt_impl.patch`): SequenceMatcher = 0.063
 - Solve Container Isolation: True
 
 ## NOP (Untouched Starter)
@@ -21,7 +21,7 @@ Traceback (most recent call last):
 AssertionError: 0 != 300
 
 ----------------------------------------------------------------------
-Ran 48 tests in 0.823s
+Ran 48 tests in 0.393s
 
 FAILED (failures=13, errors=26)
 
@@ -33,7 +33,7 @@ FAILED (failures=13, errors=26)
 407
 - live_redis_proof:
 8
-total_commands_processed:390
+total_commands_processed:391
 keyspace_hits:13
 keyspace_misses:0
 - tail:
@@ -44,7 +44,7 @@ test_protection_excludes_refunded_units (test_round4.Round4ProtectionCallback.te
 test_refund_and_protection_share_paid_cap (test_round4.Round4ProtectionCallback.test_refund_and_protection_share_paid_cap) ... ok
 
 ----------------------------------------------------------------------
-Ran 48 tests in 6.950s
+Ran 48 tests in 5.791s
 
 OK
 
@@ -52,13 +52,13 @@ OK
 - runner: live_docker_compose
 - verify_rc: 0
 - tail:
-
+k
 test_price_protection_and_repeat_claim (test_round4.Round4ProtectionCallback.test_price_protection_and_repeat_claim) ... ok
 test_protection_alone_capped_at_paid (test_round4.Round4ProtectionCallback.test_protection_alone_capped_at_paid) ... ok
 test_protection_excludes_refunded_units (test_round4.Round4ProtectionCallback.test_protection_excludes_refunded_units) ... ok
 test_refund_and_protection_share_paid_cap (test_round4.Round4ProtectionCallback.test_refund_and_protection_share_paid_cap) ... ok
 
 ----------------------------------------------------------------------
-Ran 48 tests in 10.770s
+Ran 48 tests in 5.462s
 
 OK
