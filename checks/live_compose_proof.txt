@@ -1,0 +1,144 @@
+# Live Docker Verification Proof (#17113 V3.0.0)
+
+- Static AST Reachability: {'pkg': 'checkout', 'entries': ['engine'], 'total_modules': 19, 'reachable_count': 19, 'orphans': []}
+- Exact Duplicate Code/SQL Files: 0
+- Compose Services: ['db', 'cache', 'api', 'solve', 'verify'] (valid=True, drivers_match=True)
+- Patch Divergence (`reference.patch` vs `alt_impl.patch`): SequenceMatcher = 0.062
+- Solve Container Isolation: True
+
+## NOP (Untouched Starter)
+- runner: live_docker_compose
+- verify_rc: 1
+- tail:
+----------------------------------------------------
+Traceback (most recent call last):
+  File "/app/tests/test_round2.py", line 60, in test_threshold_exactly_met_applies
+    self.assertEqual(quote["threshold_discount_cents"], 300)
+AssertionError: 0 != 300
+
+----------------------------------------------------------------------
+Ran 48 tests in 0.622s
+
+FAILED (failures=13, errors=26)
+--- STDOUT ---
+pace/ ./workspace/
+#9 CACHED
+
+#10 [6/8] COPY db/init/ ./db/init/
+#10 CACHED
+
+#11 [7/8] COPY fixtures/ ./fixtures/
+#11 CACHED
+
+#12 [2/8] WORKDIR /app
+#12 CACHED
+
+#13 [8/8] COPY instruction.md ./instruction.md
+#13 CACHED
+
+#14 exporting to image
+#14 exporting layers done
+#14 exporting manifest sha256:38fe5c5cebb8b47704931350dc12cdd8e7b76b5ac23d60eb723e313e8a6146e2 0.0s done
+#14 exporting config sha256:9857f8a1aa854952e79edb7ba6b074058af14993d6f3cd723f058210f39ab0de 0.0s done
+#14 exporting attestation manifest sha256:78093c21b2fc058f80d4f7f9c703a7ea1135b417e529ffdea31a9557df820370 0.0s done
+#14 exporting manifest list sha256:f0dfdb94cbb4ba825200faa468f143b6f799ced777d9f4565fd3fc58676aafc8
+#14 exporting manifest list sha256:f0dfdb94cbb4ba825200faa468f143b6f799ced777d9f4565fd3fc58676aafc8 0.0s done
+#14 naming to docker.io/library/commerce-checkout:3.0.0 done
+#14 unpacking to docker.io/library/commerce-checkout:3.0.0 done
+#14 DONE 0.2s
+
+#15 resolving provenance for metadata file
+#15 DONE 0.0s
+
+## Oracle Reference Solution
+- runner: live_docker_compose
+- verify_rc: 0
+- live_pg_proof:
+14
+407
+- live_redis_proof:
+8
+total_commands_processed:374
+keyspace_hits:13
+keyspace_misses:0
+- tail:
+alone_capped_at_paid) ... ok
+test_protection_excludes_refunded_units (test_round4.Round4ProtectionCallback.test_protection_excludes_refunded_units) ... ok
+test_refund_and_protection_share_paid_cap (test_round4.Round4ProtectionCallback.test_refund_and_protection_share_paid_cap) ... ok
+
+----------------------------------------------------------------------
+Ran 48 tests in 10.019s
+
+OK
+--- STDOUT ---
+
+
+#10 [5/8] COPY workspace/ ./workspace/
+#10 CACHED
+
+#11 [6/8] COPY db/init/ ./db/init/
+#11 CACHED
+
+#12 [7/8] COPY fixtures/ ./fixtures/
+#12 CACHED
+
+#13 [8/8] COPY instruction.md ./instruction.md
+#13 CACHED
+
+#14 exporting to image
+#14 exporting layers done
+#14 exporting manifest sha256:f5a48b0128de0e29f5d7b699667f0f3dfca4a2f82175e01bfbc026793c93e7fa 0.0s done
+#14 exporting config sha256:a86224cd7c81dbeb88e8f959dcd070abdd2924fb9d83d3cdf53a5df904b9d13a 0.0s done
+#14 exporting attestation manifest sha256:8db52c6278ce96bfca17d9a2c991edf4d36c87ca99ce76713de8e8002ae97985
+#14 exporting attestation manifest sha256:8db52c6278ce96bfca17d9a2c991edf4d36c87ca99ce76713de8e8002ae97985 0.0s done
+#14 exporting manifest list sha256:52137477aba4e96b232ff6b7509c69599bbe3ff2455c8f675db3a4eee86d8213 0.0s done
+#14 naming to docker.io/library/commerce-checkout:3.0.0 done
+#14 unpacking to docker.io/library/commerce-checkout:3.0.0 0.0s done
+#14 DONE 0.4s
+
+#15 resolving provenance for metadata file
+#15 DONE 0.0s
+
+## Alternative Independent Solution
+- runner: live_docker_compose
+- verify_rc: 0
+- tail:
+_alone_capped_at_paid) ... ok
+test_protection_excludes_refunded_units (test_round4.Round4ProtectionCallback.test_protection_excludes_refunded_units) ... ok
+test_refund_and_protection_share_paid_cap (test_round4.Round4ProtectionCallback.test_refund_and_protection_share_paid_cap) ... ok
+
+----------------------------------------------------------------------
+Ran 48 tests in 9.283s
+
+OK
+--- STDOUT ---
+ pip install --no-cache-dir -r requirements.lock
+#8 CACHED
+
+#9 [3/8] COPY requirements.lock ./requirements.lock
+#9 CACHED
+
+#10 [5/8] COPY workspace/ ./workspace/
+#10 CACHED
+
+#11 [2/8] WORKDIR /app
+#11 CACHED
+
+#12 [6/8] COPY db/init/ ./db/init/
+#12 CACHED
+
+#13 [8/8] COPY instruction.md ./instruction.md
+#13 CACHED
+
+#14 exporting to image
+#14 exporting layers done
+#14 exporting manifest sha256:6780189bdab95357dd5b79b5ca3f1638194c3b5cee23c7a597bb722fd92134e7 0.0s done
+#14 exporting config sha256:f1cbbda1734fe12cf682be162f14f7e128b141c333b977f0959d449fb082cb1e 0.0s done
+#14 exporting attestation manifest sha256:337ec59b70c1ac5879e3c89c9ffb2df8da767abac0a92d51cd62fd3c30724bd2 0.0s done
+#14 exporting manifest list sha256:c4236e2c1ff9f5dafa20bcc1bed034205dcc65cce89e87ed8fe5e9730f391d56 0.0s done
+#14 naming to docker.io/library/commerce-checkout:3.0.0 done
+#14 unpacking to docker.io/library/commerce-checkout:3.0.0 0.0s done
+#14 DONE 0.2s
+
+#15 resolving provenance for metadata file
+#15 DONE 0.0s
